@@ -48,7 +48,7 @@ public static class DbSeeder
                     Quantity = 500,
                     Unit = "kg",
                     RequestedDate = DateOnly.FromDateTime(DateTime.Today.AddDays(-20)),
-                    Status = OrderStatus.Fulfilling,
+                    Status = OrderStatus.Completed,
                 },
                 new Order
                 {
@@ -66,22 +66,22 @@ public static class DbSeeder
         if (!db.Batches.Any() && producer != null)
         {
             var orders = db.Orders.ToList();
-            var fulfillingOrder = orders.FirstOrDefault(o => o.Status == OrderStatus.Fulfilling);
+            var linkedOrder = orders.FirstOrDefault(o => o.Status == OrderStatus.Completed);
 
             var today = DateOnly.FromDateTime(DateTime.Today);
             var batches = new[]
             {
-                NewBatch("001", CoffeeVariety.Bourbon, producer.UserId, today.AddDays(-30), BatchStatus.Harvested, fulfillingOrder?.OrderId),
-                NewBatch("002", CoffeeVariety.Caturra, producer.UserId, today.AddDays(-28), BatchStatus.Processed, fulfillingOrder?.OrderId),
-                NewBatch("003", CoffeeVariety.Catuai, producer.UserId, today.AddDays(-26), BatchStatus.InTransit, fulfillingOrder?.OrderId),
-                NewBatch("004", CoffeeVariety.Typica, producer.UserId, today.AddDays(-24), BatchStatus.Received, fulfillingOrder?.OrderId),
-                NewBatch("005", CoffeeVariety.Arabica, producer.UserId, today.AddDays(-22), BatchStatus.Sorting, fulfillingOrder?.OrderId),
-                NewBatch("006", CoffeeVariety.Bourbon, producer.UserId, today.AddDays(-20), BatchStatus.Failed, fulfillingOrder?.OrderId),
-                NewBatch("007", CoffeeVariety.Caturra, producer.UserId, today.AddDays(-18), BatchStatus.Passed, fulfillingOrder?.OrderId),
-                NewBatch("008", CoffeeVariety.Catuai, producer.UserId, today.AddDays(-16), BatchStatus.Packed, fulfillingOrder?.OrderId),
-                NewBatch("009", CoffeeVariety.Typica, producer.UserId, today.AddDays(-14), BatchStatus.Stored, fulfillingOrder?.OrderId),
-                NewBatch("010", CoffeeVariety.Robusta, producer.UserId, today.AddDays(-10), BatchStatus.Exported, fulfillingOrder?.OrderId),
-                NewBatch("011", CoffeeVariety.Bourbon, producer.UserId, today.AddDays(-6), BatchStatus.Delivered, fulfillingOrder?.OrderId),
+                NewBatch("001", CoffeeVariety.Bourbon, producer.UserId, today.AddDays(-30), BatchStatus.Harvested, linkedOrder?.OrderId),
+                NewBatch("002", CoffeeVariety.Caturra, producer.UserId, today.AddDays(-28), BatchStatus.Processed, linkedOrder?.OrderId),
+                NewBatch("003", CoffeeVariety.Catuai, producer.UserId, today.AddDays(-26), BatchStatus.InTransit, linkedOrder?.OrderId),
+                NewBatch("004", CoffeeVariety.Typica, producer.UserId, today.AddDays(-24), BatchStatus.Received, linkedOrder?.OrderId),
+                NewBatch("005", CoffeeVariety.Arabica, producer.UserId, today.AddDays(-22), BatchStatus.Sorting, linkedOrder?.OrderId),
+                NewBatch("006", CoffeeVariety.Bourbon, producer.UserId, today.AddDays(-20), BatchStatus.Failed, linkedOrder?.OrderId),
+                NewBatch("007", CoffeeVariety.Caturra, producer.UserId, today.AddDays(-18), BatchStatus.Passed, linkedOrder?.OrderId),
+                NewBatch("008", CoffeeVariety.Catuai, producer.UserId, today.AddDays(-16), BatchStatus.Packed, linkedOrder?.OrderId),
+                NewBatch("009", CoffeeVariety.Typica, producer.UserId, today.AddDays(-14), BatchStatus.Stored, linkedOrder?.OrderId),
+                NewBatch("010", CoffeeVariety.Robusta, producer.UserId, today.AddDays(-10), BatchStatus.Exported, linkedOrder?.OrderId),
+                NewBatch("011", CoffeeVariety.Bourbon, producer.UserId, today.AddDays(-6), BatchStatus.Delivered, linkedOrder?.OrderId),
             };
 
             db.Batches.AddRange(batches);
@@ -101,6 +101,29 @@ public static class DbSeeder
                         : warehouseUser?.UserId) ?? producer.UserId,
                     Notes = batch.Status == BatchStatus.Failed ? "Rejected: excess moisture content." : null,
                 });
+            }
+
+            // A quality check for every batch that has gone through sorting: Failed for the
+            // rejected batch, Passed for everything further along the chain.
+            if (inspector != null)
+            {
+                var sortedStatuses = new[]
+                {
+                    BatchStatus.Failed, BatchStatus.Passed, BatchStatus.Packed,
+                    BatchStatus.Stored, BatchStatus.Exported, BatchStatus.Delivered
+                };
+
+                foreach (var batch in batches.Where(b => sortedStatuses.Contains(b.Status)))
+                {
+                    db.QualityChecks.Add(new QualityCheck
+                    {
+                        BatchId = batch.BatchId,
+                        InspectorId = inspector.UserId,
+                        Result = batch.Status == BatchStatus.Failed ? QualityResult.Failed : QualityResult.Passed,
+                        Remarks = batch.Status == BatchStatus.Failed ? "Excess moisture content; rejected." : null,
+                        CheckedAt = batch.CreatedAt,
+                    });
+                }
             }
 
             // Processing record for batches that have passed the processing stage.
