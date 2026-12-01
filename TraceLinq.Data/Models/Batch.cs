@@ -8,8 +8,7 @@ public class Batch
     [Key, MaxLength(30)]
     public string BatchId { get; set; } = null!;
 
-    [Required, MaxLength(100)]
-    public string ProductType { get; set; } = null!;
+    public CoffeeVariety Variety { get; set; }
 
     [Range(typeof(decimal), "0.01", "9999999999999999.99")]
     public decimal Quantity { get; set; }
@@ -20,15 +19,21 @@ public class Batch
     [Required, MaxLength(150)]
     public string OriginLocation { get; set; } = null!;
 
-    public DateOnly ProductionDate { get; set; }
+    public DateOnly HarvestDate { get; set; }
 
     public int ProducerId { get; set; }
 
-    public BatchStatus Status { get; set; } = BatchStatus.Registered;
+    public int? OrderId { get; set; }
+
+    public BatchStatus Status { get; set; } = BatchStatus.Harvested;
 
     public DateTime CreatedAt { get; set; }
 
     public User Producer { get; set; } = null!;
+    public Order? Order { get; set; }
     public QualityCheck? QualityCheck { get; set; }
     public WarehouseStorage? WarehouseStorage { get; set; }
+    public ProcessingRecord? ProcessingRecord { get; set; }
+    public ICollection<StageEvent> StageEvents { get; set; } = new List<StageEvent>();
+    public ICollection<Document> Documents { get; set; } = new List<Document>();
 }
