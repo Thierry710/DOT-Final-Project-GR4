@@ -16,12 +16,13 @@ public class AppDbContext : DbContext
     public DbSet<Location> Locations => Set<Location>();
     public DbSet<WarehouseStorage> WarehouseStorages => Set<WarehouseStorage>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<Order> Orders => Set<Order>();
+    public DbSet<ProcessingRecord> ProcessingRecords => Set<ProcessingRecord>();
+    public DbSet<StageEvent> StageEvents => Set<StageEvent>();
+    public DbSet<Document> Documents => Set<Document>();
 
-    // The DB stores 'In Storage' (with a space), so these enums need explicit mapping.
-    private static readonly ValueConverter<BatchStatus, string> BatchStatusConverter = new(
-        v => v == BatchStatus.InStorage ? "In Storage" : v.ToString(),
-        v => v == "In Storage" ? BatchStatus.InStorage : Enum.Parse<BatchStatus>(v));
-
+    // The DB stores 'In Storage' (with a space) for WarehouseStorage.Status, so that one
+    // enum still needs explicit mapping.
     private static readonly ValueConverter<StorageStatus, string> StorageStatusConverter = new(
         v => v == StorageStatus.InStorage ? "In Storage" : v.ToString(),
         v => v == "In Storage" ? StorageStatus.InStorage : Enum.Parse<StorageStatus>(v));
@@ -36,19 +37,74 @@ public class AppDbContext : DbContext
             // ValueGeneratedNever so an explicit IsActive = false is sent (not swallowed by the default).
             e.Property(x => x.IsActive).HasDefaultValueSql("1").ValueGeneratedNever();
             e.Property(x => x.CreatedAt).HasColumnType("datetime").HasDefaultValueSql("GETDATE()");
+            e.Property(x => x.TwoFactorSecret).HasMaxLength(500);
         });
 
         modelBuilder.Entity<Batch>(e =>
         {
             e.ToTable("Batches");
             e.Property(x => x.BatchId).ValueGeneratedNever();
+            e.Property(x => x.Variety).HasMaxLength(20).HasConversion<string>();
             e.Property(x => x.Quantity).HasColumnType("decimal(18,2)");
-            e.Property(x => x.ProductionDate).HasColumnType("date");
-            e.Property(x => x.Status).HasMaxLength(20).HasConversion(BatchStatusConverter)
-                .HasDefaultValueSql("'Registered'");
+            e.Property(x => x.HarvestDate).HasColumnType("date");
+            e.Property(x => x.Status).HasMaxLength(20).HasConversion<string>()
+                .HasDefaultValueSql("'Harvested'");
             e.Property(x => x.CreatedAt).HasColumnType("datetime").HasDefaultValueSql("GETDATE()");
             e.HasOne(x => x.Producer).WithMany(u => u.Batches)
                 .HasForeignKey(x => x.ProducerId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Order).WithMany(o => o.Batches)
+                .HasForeignKey(x => x.OrderId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Order>(e =>
+        {
+            e.ToTable("Orders");
+            e.Property(x => x.Variety).HasMaxLength(20).HasConversion<string>();
+            e.Property(x => x.Quantity).HasColumnType("decimal(18,2)");
+            e.Property(x => x.RequestedDate).HasColumnType("date");
+            e.Property(x => x.Status).HasMaxLength(20).HasConversion<string>()
+                .HasDefaultValueSql("'Open'");
+            e.Property(x => x.CreatedAt).HasColumnType("datetime").HasDefaultValueSql("GETDATE()");
+            e.HasOne(x => x.Client).WithMany(u => u.Orders)
+                .HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ProcessingRecord>(e =>
+        {
+            e.ToTable("ProcessingRecords");
+            e.HasIndex(x => x.BatchId).IsUnique();
+            e.Property(x => x.Method).HasMaxLength(10).HasConversion<string>();
+            e.Property(x => x.StartDate).HasColumnType("date");
+            e.Property(x => x.EndDate).HasColumnType("date");
+            e.Property(x => x.OutputWeight).HasColumnType("decimal(18,2)");
+            e.Property(x => x.MoisturePercent).HasColumnType("decimal(5,2)");
+            e.HasOne(x => x.Batch).WithOne(b => b.ProcessingRecord)
+                .HasForeignKey<ProcessingRecord>(x => x.BatchId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<StageEvent>(e =>
+        {
+            e.ToTable("StageEvents");
+            e.Property(x => x.Status).HasMaxLength(20).HasConversion<string>();
+            e.Property(x => x.OccurredAt).HasColumnType("datetime").HasDefaultValueSql("GETDATE()");
+            e.HasOne(x => x.Batch).WithMany(b => b.StageEvents)
+                .HasForeignKey(x => x.BatchId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.User).WithMany(u => u.StageEvents)
+                .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Document>(e =>
+        {
+            e.ToTable("Documents");
+            e.Property(x => x.DocType).HasMaxLength(30).HasConversion<string>();
+            e.Property(x => x.Stage).HasMaxLength(20).HasConversion<string>();
+            e.Property(x => x.UploadedAt).HasColumnType("datetime").HasDefaultValueSql("GETDATE()");
+            e.HasOne(x => x.Batch).WithMany(b => b.Documents)
+                .HasForeignKey(x => x.BatchId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Order).WithMany(o => o.Documents)
+                .HasForeignKey(x => x.OrderId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.UploadedBy).WithMany(u => u.UploadedDocuments)
+                .HasForeignKey(x => x.UploadedByUserId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<QualityCheck>(e =>
