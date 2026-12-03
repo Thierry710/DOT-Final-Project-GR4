@@ -26,11 +26,13 @@ cascade deletes).
 | `Role` | `UserRole` | Stored as string, max 20 |
 | `IsActive` | `bool` | Default `true`; DB default `1`, `ValueGeneratedNever()` so an explicit `false` is always sent |
 | `TwoFactorSecret` | `string?` | Max 500. Encrypted at rest by the application before being persisted (comment in code; not an EF-level concern) |
+| `FailedLoginAttempts` | `int` | Default `0` (CLR default, not a DB default) |
+| `LockoutEnd` | `DateTime?` | `datetime` |
 | `CreatedAt` | `DateTime` | `datetime`, DB default `GETDATE()` |
 
 Navigation collections: `Batches` (as producer), `QualityChecks` (as
 inspector), `WarehouseStorages` (as operator), `AuditLogs`, `Orders` (as
-client), `StageEvents`, `UploadedDocuments`.
+client), `StageEvents`, `UploadedDocuments`, `RefreshTokens`.
 
 ### Order
 
@@ -59,11 +61,11 @@ collections: `Batches`, `Documents`.
 | `OriginLocation` | `string` | Required, max 150 |
 | `HarvestDate` | `DateOnly` | Column type `date` |
 | `ProducerId` | `int` | FK → `User` |
-| `OrderId` | `int?` | FK → `Order`, nullable |
+| `OrderId` | `int` | FK → `Order`, **required** — every batch must belong to an order |
 | `Status` | `BatchStatus` | Stored as string, max 20; DB default `'Harvested'` |
 | `CreatedAt` | `DateTime` | `datetime`, DB default `GETDATE()` |
 
-Relationships: `Producer` (`User`, required), `Order` (nullable). One-to-one:
+Relationships: `Producer` (`User`, required), `Order` (required). One-to-one:
 `QualityCheck?`, `WarehouseStorage?`, `ProcessingRecord?`. Navigation
 collections: `StageEvents`, `Documents`.
 
@@ -94,6 +96,7 @@ One-to-one with `Batch` (unique index on `BatchId`).
 | `BatchId` | `string` | Required, max 30. FK → `Batch`, unique |
 | `InspectorId` | `int` | FK → `User` |
 | `Result` | `QualityResult` | Stored as string, max 10 |
+| `Grade` | `string?` | Max 10. Cupping/export grade, e.g. `"AA"`, `"A"`, `"B"` |
 | `Remarks` | `string?` | Max 300 |
 | `CheckedAt` | `DateTime` | `datetime`, DB default `GETDATE()` |
 
@@ -109,10 +112,14 @@ Table name `WarehouseStorage`. One-to-one with `Batch` (unique index on
 | `StorageId` | `int` | Primary key |
 | `BatchId` | `string` | Required, max 30. FK → `Batch`, unique |
 | `OperatorId` | `int` | FK → `User` |
-| `StorageLocation` | `string` | Required, max 100 |
-| `ArrivalTime` | `DateTime` | `datetime`, DB default `GETDATE()` |
-| `Status` | `StorageStatus` | Stored as string, max 20; DB default `'In Storage'`. Uses an explicit `ValueConverter` because the DB stores `"In Storage"` with a space, which doesn't match the enum member name `InStorage` |
+| `Location` | `string` | Required, max 100. (Renamed from `StorageLocation`.) |
+| `StoredAt` | `DateTime` | `datetime`, DB default `GETDATE()`. (Renamed from `ArrivalTime`.) |
 | `DispatchedAt` | `DateTime?` | `datetime` |
+
+There is no `Status` field: it was removed because it duplicated `Batch.Status`
+and could drift out of sync with it. Whether a batch is currently in storage
+or has been dispatched is read off `Batch.Status` (`Stored` vs. later stages)
+instead. The `StorageStatus` enum was removed along with it.
 
 Relationships: `Batch` (required, one-to-one), `Operator` (`User`, required).
 
@@ -161,6 +168,19 @@ Table name `AuditLog` (singular).
 
 Relationship: `User` (nullable).
 
+### RefreshToken
+
+| Field | Type | Notes |
+|---|---|---|
+| `TokenId` | `int` | Primary key (explicit `HasKey`, since the name doesn't match EF's key-discovery convention) |
+| `UserId` | `int` | FK → `User` |
+| `TokenHash` | `string` | Required, max 200 |
+| `ExpiresAt` | `DateTime` | `datetime` |
+| `CreatedAt` | `DateTime` | `datetime`, DB default `GETDATE()` |
+| `RevokedAt` | `DateTime?` | `datetime`, nullable |
+
+Relationship: `User` (required, many RefreshTokens → one User).
+
 ### Location
 
 | Field | Type | Notes |
@@ -175,11 +195,12 @@ No relationships to other entities in the current model.
 - **`UserRole`**: `Admin`, `Producer`, `Inspector`, `Warehouse`, `Client`
 - **`BatchStatus`** (see next section for ordering and transitions): `Harvested`, `Processed`, `InTransit`, `Received`, `Sorting`, `Passed`, `Failed`, `Packed`, `Stored`, `Exported`, `Delivered`
 - **`QualityResult`**: `Passed`, `Failed`
-- **`StorageStatus`**: `InStorage`, `Dispatched`
 - **`CoffeeVariety`**: `Bourbon`, `Caturra`, `Catuai`, `Typica`, `Arabica`, `Robusta`, `Other`
 - **`OrderStatus`**: `Open`, `Fulfilling`, `Completed`, `Cancelled`
 - **`ProcessingMethod`**: `Wet`, `Dry`
-- **`DocType`**: `QualityCertificate`, `ExportPermit`, `Invoice`, `PackingList`, `Photo`, `Other`
+- **`DocType`**: `Certification`, `QualityCertificate`, `QualityReport`, `ExportPermit`, `Invoice`, `BillOfLading`, `PackingList`, `Photo`, `Other`
+
+`StorageStatus` no longer exists — it was removed along with `WarehouseStorage.Status` (see the `WarehouseStorage` entity above).
 
 ## Batch status workflow
 
@@ -214,14 +235,24 @@ then branches: either into `Failed` (a dead end), or into
 `true` only when `status == BatchStatus.Packed` — i.e. only a batch that has
 been packed is allowed into warehouse storage.
 
+`BatchRules` defines `MinMoisturePercent` (`9.0`) and `MaxMoisturePercent`
+(`12.5`) as the acceptable moisture range for the `Processed → InTransit`
+step. As of this writing, `BatchWorkflow.CanMove` does not itself check
+`ProcessingRecord.MoisturePercent` against these constants — they exist as
+the named values to use for that gate, not yet as an enforced check.
+
 ## Append-only entities
 
-By convention, **`StageEvent`** and **`AuditLog`** are append-only: nothing in
-this codebase exposes an Update or Delete operation for either entity (this is
-enforced by convention/code review, not by a database constraint or EF Core
-configuration). Both are meant to be a permanent, growing history — of a
-batch's status changes (`StageEvent`) and of actions taken in the system
-(`AuditLog`) — rather than records that get edited in place.
+**`StageEvent`** and **`AuditLog`** are append-only: nothing in this codebase
+exposes an Update or Delete operation for either entity, by convention. On
+top of that, `AppDbContext` overrides `SaveChanges`/`SaveChangesAsync` to
+enforce it directly: before delegating to the base implementation, it walks
+`ChangeTracker.Entries()` and throws an `InvalidOperationException` (naming
+the entity type and whether the blocked operation was an update or a delete)
+if it finds any `StageEvent` or `AuditLog` entry in `EntityState.Modified` or
+`EntityState.Deleted`. Both entities are meant to be a permanent, growing
+history — of a batch's status changes (`StageEvent`) and of actions taken in
+the system (`AuditLog`) — rather than records that get edited in place.
 
 ---
 

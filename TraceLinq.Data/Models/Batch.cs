@@ -23,14 +23,14 @@ public class Batch
 
     public int ProducerId { get; set; }
 
-    public int? OrderId { get; set; }
+    public int OrderId { get; set; }
 
     public BatchStatus Status { get; set; } = BatchStatus.Harvested;
 
     public DateTime CreatedAt { get; set; }
 
     public User Producer { get; set; } = null!;
-    public Order? Order { get; set; }
+    public Order Order { get; set; } = null!;
     public QualityCheck? QualityCheck { get; set; }
     public WarehouseStorage? WarehouseStorage { get; set; }
     public ProcessingRecord? ProcessingRecord { get; set; }

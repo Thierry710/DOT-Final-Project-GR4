@@ -68,7 +68,7 @@ namespace TraceLinq.Data.Migrations
                     b.Property<DateOnly>("HarvestDate")
                         .HasColumnType("date");
 
-                    b.Property<int?>("OrderId")
+                    b.Property<int>("OrderId")
                         .HasColumnType("int");
 
                     b.Property<string>("OriginLocation")
@@ -287,6 +287,10 @@ namespace TraceLinq.Data.Migrations
                         .HasColumnType("datetime")
                         .HasDefaultValueSql("GETDATE()");
 
+                    b.Property<string>("Grade")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
                     b.Property<int>("InspectorId")
                         .HasColumnType("int");
 
@@ -307,6 +311,40 @@ namespace TraceLinq.Data.Migrations
                     b.HasIndex("InspectorId");
 
                     b.ToTable("QualityChecks", (string)null);
+                });
+
+            modelBuilder.Entity("TraceLinq.Data.Models.RefreshToken", b =>
+                {
+                    b.Property<int>("TokenId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("TokenId"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime")
+                        .HasDefaultValueSql("GETDATE()");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("datetime");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("datetime");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("TokenId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("RefreshTokens", (string)null);
                 });
 
             modelBuilder.Entity("TraceLinq.Data.Models.StageEvent", b =>
@@ -361,6 +399,9 @@ namespace TraceLinq.Data.Migrations
                         .HasColumnType("datetime")
                         .HasDefaultValueSql("GETDATE()");
 
+                    b.Property<int>("FailedLoginAttempts")
+                        .HasColumnType("int");
+
                     b.Property<string>("FullName")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -369,6 +410,9 @@ namespace TraceLinq.Data.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit")
                         .HasDefaultValueSql("1");
+
+                    b.Property<DateTime?>("LockoutEnd")
+                        .HasColumnType("datetime");
 
                     b.Property<string>("PasswordHash")
                         .IsRequired()
@@ -405,11 +449,6 @@ namespace TraceLinq.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("StorageId"));
 
-                    b.Property<DateTime>("ArrivalTime")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("datetime")
-                        .HasDefaultValueSql("GETDATE()");
-
                     b.Property<string>("BatchId")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -418,20 +457,18 @@ namespace TraceLinq.Data.Migrations
                     b.Property<DateTime?>("DispatchedAt")
                         .HasColumnType("datetime");
 
-                    b.Property<int>("OperatorId")
-                        .HasColumnType("int");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
-                        .HasDefaultValueSql("'In Storage'");
-
-                    b.Property<string>("StorageLocation")
+                    b.Property<string>("Location")
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("OperatorId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("StoredAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime")
+                        .HasDefaultValueSql("GETDATE()");
 
                     b.HasKey("StorageId");
 
@@ -458,7 +495,8 @@ namespace TraceLinq.Data.Migrations
                     b.HasOne("TraceLinq.Data.Models.Order", "Order")
                         .WithMany("Batches")
                         .HasForeignKey("OrderId")
-                        .OnDelete(DeleteBehavior.Restrict);
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.HasOne("TraceLinq.Data.Models.User", "Producer")
                         .WithMany("Batches")
@@ -537,6 +575,17 @@ namespace TraceLinq.Data.Migrations
                     b.Navigation("Inspector");
                 });
 
+            modelBuilder.Entity("TraceLinq.Data.Models.RefreshToken", b =>
+                {
+                    b.HasOne("TraceLinq.Data.Models.User", "User")
+                        .WithMany("RefreshTokens")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("TraceLinq.Data.Models.StageEvent", b =>
                 {
                     b.HasOne("TraceLinq.Data.Models.Batch", "Batch")
@@ -604,6 +653,8 @@ namespace TraceLinq.Data.Migrations
                     b.Navigation("Orders");
 
                     b.Navigation("QualityChecks");
+
+                    b.Navigation("RefreshTokens");
 
                     b.Navigation("StageEvents");
 
