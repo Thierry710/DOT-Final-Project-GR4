@@ -12,11 +12,9 @@ public class WarehouseStorage
     public int OperatorId { get; set; }
 
     [Required, MaxLength(100)]
-    public string StorageLocation { get; set; } = null!;
+    public string Location { get; set; } = null!;
 
-    public DateTime ArrivalTime { get; set; }
-
-    public StorageStatus Status { get; set; } = StorageStatus.InStorage;
+    public DateTime StoredAt { get; set; }
 
     public DateTime? DispatchedAt { get; set; }
 

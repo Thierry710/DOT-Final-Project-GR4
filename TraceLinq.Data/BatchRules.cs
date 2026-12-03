@@ -9,6 +9,10 @@ public static class BatchRules
 
     public const decimal MaxQuantity = 1_000_000_000m;
 
+    // Acceptable moisture range for a processed batch to move Processed -> InTransit.
+    public const decimal MinMoisturePercent = 9.0m;
+    public const decimal MaxMoisturePercent = 12.5m;
+
     public static bool IsValidUnit(string? unit) => unit != null && Units.Contains(unit);
 
     // Returns an error message, or null when the quantity is fine.

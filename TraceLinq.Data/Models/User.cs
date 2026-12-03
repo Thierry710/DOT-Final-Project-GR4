@@ -23,6 +23,10 @@ public class User
     [MaxLength(500)]
     public string? TwoFactorSecret { get; set; }
 
+    public int FailedLoginAttempts { get; set; } = 0;
+
+    public DateTime? LockoutEnd { get; set; }
+
     public DateTime CreatedAt { get; set; }
 
     public ICollection<Batch> Batches { get; set; } = new List<Batch>();
@@ -32,4 +36,5 @@ public class User
     public ICollection<Order> Orders { get; set; } = new List<Order>();
     public ICollection<StageEvent> StageEvents { get; set; } = new List<StageEvent>();
     public ICollection<Document> UploadedDocuments { get; set; } = new List<Document>();
+    public ICollection<RefreshToken> RefreshTokens { get; set; } = new List<RefreshToken>();
 }

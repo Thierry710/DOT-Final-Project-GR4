@@ -21,8 +21,6 @@ public enum BatchStatus
 
 public enum QualityResult { Passed, Failed }
 
-public enum StorageStatus { InStorage, Dispatched }
-
 // Controlled set of coffee varieties exported by producers on this platform.
 public enum CoffeeVariety { Bourbon, Caturra, Catuai, Typica, Arabica, Robusta, Other }
 
@@ -30,4 +28,15 @@ public enum OrderStatus { Open, Fulfilling, Completed, Cancelled }
 
 public enum ProcessingMethod { Wet, Dry }
 
-public enum DocType { QualityCertificate, ExportPermit, Invoice, PackingList, Photo, Other }
+public enum DocType
+{
+    Certification,
+    QualityCertificate,
+    QualityReport,
+    ExportPermit,
+    Invoice,
+    BillOfLading,
+    PackingList,
+    Photo,
+    Other
+}
