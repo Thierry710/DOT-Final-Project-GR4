@@ -21,13 +21,14 @@ public class ApiBatchTests : IClassFixture<ApiFactory>
     private static string Today => DateOnly.FromDateTime(DateTime.Today).ToString("yyyy-MM-dd");
     private static string DaysAgo(int n) => DateOnly.FromDateTime(DateTime.Today.AddDays(-n)).ToString("yyyy-MM-dd");
 
-    private static object ValidBatch() => new
+    private object ValidBatch() => new
     {
         variety = "Arabica",
         quantity = 500,
         unit = "kg",
         originLocation = "Musanze Washing Station",
-        harvestDate = DaysAgo(10)
+        harvestDate = DaysAgo(10),
+        orderId = _factory.OrderId
     };
 
     private static object ValidProcessing(double moisture = 11.5) => new
@@ -193,7 +194,8 @@ public class ApiBatchTests : IClassFixture<ApiFactory>
             quantity = 5,
             unit = "furlongs",
             originLocation = "Musanze",
-            harvestDate = "2026-01-01"
+            harvestDate = "2026-01-01",
+            orderId = _factory.OrderId
         });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);

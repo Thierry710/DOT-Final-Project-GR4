@@ -26,7 +26,8 @@ public class RegisterBatchRequest
     [Required]
     public DateOnly? HarvestDate { get; set; }
 
-    /// <summary>The order this batch fulfils. Optional for now.</summary>
+    /// <summary>The order this batch fulfils. Required: every batch belongs to an order.</summary>
+    [Required]
     public int? OrderId { get; set; }
 }
 
@@ -64,6 +65,10 @@ public class InspectBatchRequest
     [Required]
     public QualityResult? Result { get; set; }
 
+    /// <summary>Export grade such as "AA" or "A". Optional, at most 10 characters.</summary>
+    [StringLength(10)]
+    public string? Grade { get; set; }
+
     /// <summary>Internal remarks. Required when the result is "Failed". At most 300 characters.</summary>
     [StringLength(300)]
     public string? Remarks { get; set; }
@@ -88,7 +93,7 @@ public record BatchSummaryDto(
     BatchStatus Status,
     int ProducerId,
     string ProducerName,
-    int? OrderId,
+    int OrderId,
     DateTime CreatedAt);
 
 /// <summary>How a batch was processed.</summary>
@@ -101,13 +106,13 @@ public record ProcessingDto(
     string Facility);
 
 /// <summary>The inspection recorded for a batch (internal: includes remarks and the inspector).</summary>
-public record QualityCheckDto(QualityResult Result, string? Remarks, string InspectorName, DateTime CheckedAt);
+public record QualityCheckDto(QualityResult Result, string? Grade, string? Remarks, string InspectorName, DateTime CheckedAt);
 
 /// <summary>The warehouse record for a batch.</summary>
 public record StorageDto(
     string StorageLocation,
-    StorageStatus Status,
-    DateTime ArrivalTime,
+
+    DateTime StoredAt,
     DateTime? DispatchedAt,
     string OperatorName);
 
@@ -125,7 +130,7 @@ public record BatchDetailDto(
     BatchStatus Status,
     int ProducerId,
     string ProducerName,
-    int? OrderId,
+    int OrderId,
     DateTime CreatedAt,
     ProcessingDto? Processing,
     QualityCheckDto? QualityCheck,

@@ -90,7 +90,7 @@ public class BatchService : IBatchService
         if (dateError != null)
             return Fail(ErrorKind.Invalid, dateError, "HarvestDate");
 
-        if (request.OrderId != null && !await _db.Orders.AnyAsync(o => o.OrderId == request.OrderId, ct))
+        if (request.OrderId is null || !await _db.Orders.AnyAsync(o => o.OrderId == request.OrderId, ct))
             return Fail(ErrorKind.Invalid, "That order does not exist.", "OrderId");
 
         for (var attempt = 1; attempt <= MaxIdAttempts; attempt++)
@@ -106,7 +106,7 @@ public class BatchService : IBatchService
                 OriginLocation = origin,
                 HarvestDate = request.HarvestDate!.Value,
                 ProducerId = producerId,
-                OrderId = request.OrderId,
+                OrderId = request.OrderId.Value,
                 Status = BatchStatus.Harvested,
                 CreatedAt = Now
             });
@@ -178,7 +178,7 @@ public class BatchService : IBatchService
                 b.Status,
                 b.QualityCheck != null ? b.QualityCheck.Result : null,
                 b.QualityCheck != null ? b.QualityCheck.CheckedAt : null,
-                b.WarehouseStorage != null ? b.WarehouseStorage.StorageLocation : null,
+                b.WarehouseStorage != null ? b.WarehouseStorage.Location : null,
                 b.StageEvents
                     .OrderBy(e => e.OccurredAt).ThenBy(e => e.StageEventId)
                     .Select(e => new PublicStageDto(e.Status, e.OccurredAt))
@@ -275,6 +275,10 @@ public class BatchService : IBatchService
         if (request.Result is null || !Enum.IsDefined(request.Result.Value))
             return Task.FromResult(Fail(ErrorKind.Invalid, "Please choose Passed or Failed.", "Result"));
 
+        var grade = request.Grade?.Trim();
+        if (grade != null && grade.Length > 10)
+            return Task.FromResult(Fail(ErrorKind.Invalid, "Grade cannot be longer than 10 characters.", "Grade"));
+
         var remarks = request.Remarks?.Trim();
         if (request.Result == QualityResult.Failed && string.IsNullOrEmpty(remarks))
             return Task.FromResult(Fail(ErrorKind.Invalid, "Remarks are required when the batch fails.", "Remarks"));
@@ -291,6 +295,7 @@ public class BatchService : IBatchService
                     BatchId = batch.BatchId,
                     InspectorId = inspectorId,
                     Result = request.Result.Value,
+                    Grade = string.IsNullOrEmpty(grade) ? null : grade,
                     Remarks = string.IsNullOrEmpty(remarks) ? null : remarks,
                     CheckedAt = Now
                 });
@@ -329,9 +334,8 @@ public class BatchService : IBatchService
                 {
                     BatchId = batch.BatchId,
                     OperatorId = operatorId,
-                    StorageLocation = locationName,
-                    ArrivalTime = Now,
-                    Status = StorageStatus.InStorage
+                    Location = locationName,
+                    StoredAt = Now
                 });
                 return null;
             }, ct: ct);
@@ -346,7 +350,6 @@ public class BatchService : IBatchService
                 var storage = await _db.WarehouseStorages.FirstOrDefaultAsync(w => w.BatchId == batch.BatchId, ct);
                 if (storage != null)
                 {
-                    storage.Status = StorageStatus.Dispatched;
                     storage.DispatchedAt = Now;
                 }
                 return null;
@@ -421,12 +424,12 @@ public class BatchService : IBatchService
                         b.ProcessingRecord.MoisturePercent, b.ProcessingRecord.Facility),
                 b.QualityCheck == null
                     ? null
-                    : new QualityCheckDto(b.QualityCheck.Result, b.QualityCheck.Remarks,
+                    : new QualityCheckDto(b.QualityCheck.Result, b.QualityCheck.Grade, b.QualityCheck.Remarks,
                         b.QualityCheck.Inspector.FullName, b.QualityCheck.CheckedAt),
                 b.WarehouseStorage == null
                     ? null
-                    : new StorageDto(b.WarehouseStorage.StorageLocation, b.WarehouseStorage.Status,
-                        b.WarehouseStorage.ArrivalTime, b.WarehouseStorage.DispatchedAt,
+                    : new StorageDto(b.WarehouseStorage.Location,
+                        b.WarehouseStorage.StoredAt, b.WarehouseStorage.DispatchedAt,
                         b.WarehouseStorage.Operator.FullName),
                 b.StageEvents
                     .OrderBy(e => e.OccurredAt).ThenBy(e => e.StageEventId)

@@ -29,6 +29,9 @@ public class ApiFactory : WebApplicationFactory<Program>
     private readonly string _dbName = Guid.NewGuid().ToString();
     private bool _seeded;
 
+    /// <summary>The id of the one order every test batch is registered against.</summary>
+    public int OrderId { get; private set; }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -66,9 +69,22 @@ public class ApiFactory : WebApplicationFactory<Program>
             new User { Username = "producer2", FullName = "Other Producer", PasswordHash = hash, Role = UserRole.Producer },
             new User { Username = "inspector1", FullName = "Ines Inspector", PasswordHash = hash, Role = UserRole.Inspector },
             new User { Username = "warehouse1", FullName = "Will Warehouse", PasswordHash = hash, Role = UserRole.Warehouse },
+            new User { Username = "client1", FullName = "Cleo Client", PasswordHash = hash, Role = UserRole.Client },
             new User { Username = "retired", FullName = "Gone Away", PasswordHash = hash, Role = UserRole.Producer, IsActive = false });
         db.Locations.Add(new Location { LocationName = "Cold Room A" });
         db.SaveChanges();
+
+        var order = new Order
+        {
+            ClientId = db.Users.Single(u => u.Username == "client1").UserId,
+            Variety = CoffeeVariety.Arabica,
+            Quantity = 5000,
+            Unit = "kg",
+            RequestedDate = new DateOnly(2027, 1, 31)
+        };
+        db.Orders.Add(order);
+        db.SaveChanges();
+        OrderId = order.OrderId;
         _seeded = true;
     }
 

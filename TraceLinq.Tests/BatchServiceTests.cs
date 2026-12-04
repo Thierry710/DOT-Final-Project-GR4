@@ -28,6 +28,7 @@ public class BatchServiceTests
     private readonly User _warehouse = new() { Username = "wh", FullName = "Will Warehouse", PasswordHash = "x", Role = UserRole.Warehouse };
     private readonly User _admin = new() { Username = "adm", FullName = "Ada Admin", PasswordHash = "x", Role = UserRole.Admin };
     private readonly User _client = new() { Username = "cli", FullName = "Cleo Client", PasswordHash = "x", Role = UserRole.Client };
+    private readonly Order _order;
 
     public BatchServiceTests()
     {
@@ -38,19 +39,23 @@ public class BatchServiceTests
         _db.Users.AddRange(_producer, _otherProducer, _inspector, _warehouse, _admin, _client);
         _db.Locations.Add(new Location { LocationName = "Cold Room A" });
         _db.SaveChanges();
+        _order = new Order { ClientId = _client.UserId, Variety = CoffeeVariety.Arabica, Quantity = 500, Unit = "kg", RequestedDate = new DateOnly(2026, 12, 20) };
+        _db.Orders.Add(_order);
+        _db.SaveChanges();
 
         _service = new BatchService(_db, new FixedTimeProvider(Now), NullLogger<BatchService>.Instance);
     }
 
     // ---------- helpers: walk a batch up to a given status through the service ----------
 
-    private static RegisterBatchRequest ValidRegister() => new()
+    private RegisterBatchRequest ValidRegister() => new()
     {
         Variety = CoffeeVariety.Arabica,
         Quantity = 500,
         Unit = "kg",
         OriginLocation = "Musanze Washing Station",
-        HarvestDate = new DateOnly(2026, 11, 1)
+        HarvestDate = new DateOnly(2026, 11, 1),
+        OrderId = _order.OrderId
     };
 
     private static ProcessBatchRequest ValidProcessing(decimal moisture = 11.5m) => new()
@@ -150,14 +155,19 @@ public class BatchServiceTests
     [Fact]
     public async Task Register_can_link_an_existing_order()
     {
-        var order = new Order { ClientId = _client.UserId, Variety = CoffeeVariety.Arabica, Quantity = 500, Unit = "kg", RequestedDate = new DateOnly(2026, 12, 20) };
-        _db.Orders.Add(order);
-        await _db.SaveChangesAsync();
+        Assert.Equal(_order.OrderId, Ok(await _service.RegisterAsync(_producer.UserId, ValidRegister())).OrderId);
+    }
 
+    [Fact]
+    public async Task Register_requires_an_order()
+    {
         var request = ValidRegister();
-        request.OrderId = order.OrderId;
+        request.OrderId = null;
 
-        Assert.Equal(order.OrderId, Ok(await _service.RegisterAsync(_producer.UserId, request)).OrderId);
+        var result = await _service.RegisterAsync(_producer.UserId, request);
+
+        Assert.Equal("OrderId", result.Field);
+        Assert.Empty(_db.Batches);
     }
 
     [Fact]
@@ -371,6 +381,21 @@ public class BatchServiceTests
     }
 
     [Fact]
+    public async Task Inspect_records_a_trimmed_grade_and_refuses_one_that_is_too_long()
+    {
+        var id = await SortingAsync();
+
+        var tooLong = await _service.InspectAsync(id, _inspector.UserId,
+            new InspectBatchRequest { Result = QualityResult.Passed, Grade = "AAAAAAAAAAA" });
+        Assert.Equal("Grade", tooLong.Field);
+        Assert.Equal(BatchStatus.Sorting, StatusOf(id));
+
+        var batch = Ok(await _service.InspectAsync(id, _inspector.UserId,
+            new InspectBatchRequest { Result = QualityResult.Passed, Grade = "  AA " }));
+        Assert.Equal("AA", batch.QualityCheck!.Grade);
+    }
+
+    [Fact]
     public async Task Inspect_pass_moves_the_batch_to_Passed_and_records_the_check()
     {
         var id = await SortingAsync();
@@ -488,8 +513,8 @@ public class BatchServiceTests
         Assert.Equal(BatchStatus.Stored, batch.Status);
         Assert.Equal("Cold Room A", batch.Storage!.StorageLocation);
         Assert.Equal("Will Warehouse", batch.Storage.OperatorName);
-        Assert.Equal(StorageStatus.InStorage, batch.Storage.Status);
-        Assert.Equal(Now.DateTime, batch.Storage.ArrivalTime);
+        Assert.Equal(Now.DateTime, batch.Storage.StoredAt);
+        Assert.Null(batch.Storage.DispatchedAt);
     }
 
     [Fact]
@@ -510,8 +535,7 @@ public class BatchServiceTests
 
         var batch = Ok(await _service.ExportAsync(stored, _admin.UserId));
         Assert.Equal(BatchStatus.Exported, batch.Status);
-        Assert.Equal(StorageStatus.Dispatched, batch.Storage!.Status);
-        Assert.Equal(Now.DateTime, batch.Storage.DispatchedAt);
+        Assert.Equal(Now.DateTime, batch.Storage!.DispatchedAt);
         Assert.Equal("Ada Admin", batch.Timeline.Last().UserName);
 
         Assert.Equal(ErrorKind.Conflict, (await _service.ExportAsync(stored, _admin.UserId)).Kind);
