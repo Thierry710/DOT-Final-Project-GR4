@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using TraceLinq.Data.Models;
 
 namespace TraceLinq.Data;
@@ -20,12 +19,37 @@ public class AppDbContext : DbContext
     public DbSet<ProcessingRecord> ProcessingRecords => Set<ProcessingRecord>();
     public DbSet<StageEvent> StageEvents => Set<StageEvent>();
     public DbSet<Document> Documents => Set<Document>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
-    // The DB stores 'In Storage' (with a space) for WarehouseStorage.Status, so that one
-    // enum still needs explicit mapping.
-    private static readonly ValueConverter<StorageStatus, string> StorageStatusConverter = new(
-        v => v == StorageStatus.InStorage ? "In Storage" : v.ToString(),
-        v => v == "In Storage" ? StorageStatus.InStorage : Enum.Parse<StorageStatus>(v));
+    // StageEvent and AuditLog are append-only: nothing in this codebase exposes an
+    // Update/Delete for them, and we enforce that at the DbContext level too.
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        EnsureAppendOnlyEntitiesNotMutated();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        EnsureAppendOnlyEntitiesNotMutated();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private void EnsureAppendOnlyEntitiesNotMutated()
+    {
+        foreach (var entry in ChangeTracker.Entries())
+        {
+            if (entry.Entity is not StageEvent and not AuditLog)
+                continue;
+
+            if (entry.State is not (EntityState.Modified or EntityState.Deleted))
+                continue;
+
+            var operation = entry.State == EntityState.Modified ? "updated" : "deleted";
+            throw new InvalidOperationException(
+                $"{entry.Entity.GetType().Name} is append-only and cannot be {operation}.");
+        }
+    }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -38,6 +62,7 @@ public class AppDbContext : DbContext
             e.Property(x => x.IsActive).HasDefaultValueSql("1").ValueGeneratedNever();
             e.Property(x => x.CreatedAt).HasColumnType("datetime").HasDefaultValueSql("GETDATE()");
             e.Property(x => x.TwoFactorSecret).HasMaxLength(500);
+            e.Property(x => x.LockoutEnd).HasColumnType("datetime");
         });
 
         modelBuilder.Entity<Batch>(e =>
@@ -53,7 +78,7 @@ public class AppDbContext : DbContext
             e.HasOne(x => x.Producer).WithMany(u => u.Batches)
                 .HasForeignKey(x => x.ProducerId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Order).WithMany(o => o.Batches)
-                .HasForeignKey(x => x.OrderId).OnDelete(DeleteBehavior.Restrict);
+                .HasForeignKey(x => x.OrderId).IsRequired().OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<Order>(e =>
@@ -113,6 +138,7 @@ public class AppDbContext : DbContext
             e.HasKey(x => x.CheckId);
             e.HasIndex(x => x.BatchId).IsUnique();
             e.Property(x => x.Result).HasMaxLength(10).HasConversion<string>();
+            e.Property(x => x.Grade).HasMaxLength(10);
             e.Property(x => x.CheckedAt).HasColumnType("datetime").HasDefaultValueSql("GETDATE()");
             e.HasOne(x => x.Batch).WithOne(b => b.QualityCheck)
                 .HasForeignKey<QualityCheck>(x => x.BatchId).OnDelete(DeleteBehavior.Restrict);
@@ -131,10 +157,8 @@ public class AppDbContext : DbContext
             e.ToTable("WarehouseStorage");
             e.HasKey(x => x.StorageId);
             e.HasIndex(x => x.BatchId).IsUnique();
-            e.Property(x => x.ArrivalTime).HasColumnType("datetime").HasDefaultValueSql("GETDATE()");
+            e.Property(x => x.StoredAt).HasColumnType("datetime").HasDefaultValueSql("GETDATE()");
             e.Property(x => x.DispatchedAt).HasColumnType("datetime");
-            e.Property(x => x.Status).HasMaxLength(20).HasConversion(StorageStatusConverter)
-                .HasDefaultValueSql("'In Storage'");
             e.HasOne(x => x.Batch).WithOne(b => b.WarehouseStorage)
                 .HasForeignKey<WarehouseStorage>(x => x.BatchId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Operator).WithMany(u => u.WarehouseStorages)
@@ -147,6 +171,18 @@ public class AppDbContext : DbContext
             e.HasKey(x => x.LogId);
             e.Property(x => x.CreatedAt).HasColumnType("datetime").HasDefaultValueSql("GETDATE()");
             e.HasOne(x => x.User).WithMany(u => u.AuditLogs)
+                .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<RefreshToken>(e =>
+        {
+            e.ToTable("RefreshTokens");
+            e.HasKey(x => x.TokenId);
+            e.Property(x => x.TokenHash).HasMaxLength(200);
+            e.Property(x => x.ExpiresAt).HasColumnType("datetime");
+            e.Property(x => x.CreatedAt).HasColumnType("datetime").HasDefaultValueSql("GETDATE()");
+            e.Property(x => x.RevokedAt).HasColumnType("datetime");
+            e.HasOne(x => x.User).WithMany(u => u.RefreshTokens)
                 .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
         });
     }

@@ -9,8 +9,7 @@ public static class BatchRules
 
     public const decimal MaxQuantity = 1_000_000_000m;
 
-    // Green coffee is export-ready between these moisture levels (percent). Provisional
-    // values: to be confirmed with the product owner.
+    // Acceptable moisture range for a processed batch to move Processed -> InTransit.
     public const decimal MinMoisturePercent = 9.0m;
     public const decimal MaxMoisturePercent = 12.5m;
 
