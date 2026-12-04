@@ -1,33 +1,153 @@
+using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi.Models;
+using TraceLinq.Api.Options;
+using TraceLinq.Api.Services;
 using TraceLinq.Data;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    // Enums travel as names ("Passed", "InStorage"), not numbers.
+    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen(o =>
+{
+    var xml = Path.Combine(AppContext.BaseDirectory, "TraceLinq.Api.xml");
+    if (File.Exists(xml)) o.IncludeXmlComments(xml);
+
+    o.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        Description = "Paste the accessToken from POST /api/auth/login."
+    });
+    o.AddSecurityRequirement(new OpenApiSecurityRequirement
+    {
+        [new OpenApiSecurityScheme { Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" } }] = Array.Empty<string>()
+    });
+});
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
-// TODO: lock down origins before production.
+// ---- JWT (RS256) ----
+var jwtSection = builder.Configuration.GetSection(JwtOptions.SectionName);
+var jwt = jwtSection.Get<JwtOptions>() ?? new JwtOptions();
+builder.Services.Configure<JwtOptions>(jwtSection);
+
+var signingKeys = SigningKeys.Create(jwt, builder.Environment.IsDevelopment());
+builder.Services.AddSingleton(signingKeys);
+builder.Services.AddScoped<ITokenService, TokenService>();
+builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<IBatchService, BatchService>();
+builder.Services.AddSingleton(TimeProvider.System);
+
+// ---- Rate limiting (per client IP) ----
+var rateLimit = builder.Configuration.GetSection(RateLimitOptions.SectionName).Get<RateLimitOptions>()
+    ?? new RateLimitOptions();
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.OnRejected = (context, _) =>
+    {
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+            context.HttpContext.Response.Headers.RetryAfter = ((int)retryAfter.TotalSeconds).ToString();
+        return ValueTask.CompletedTask;
+    };
+
+    void AddPerIpPolicy(string name, int permits) =>
+        o.AddPolicy(name, http => RateLimitPartition.GetFixedWindowLimiter(
+            http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = permits,
+                Window = TimeSpan.FromSeconds(rateLimit.WindowSeconds),
+                QueueLimit = 0
+            }));
+
+    AddPerIpPolicy(RateLimitPolicies.Login, rateLimit.LoginPermitLimit);
+    AddPerIpPolicy(RateLimitPolicies.PublicTrace, rateLimit.TracePermitLimit);
+});
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(o =>
+    {
+        // Keep claim names exactly as issued ("sub", "role") instead of remapping them.
+        o.MapInboundClaims = false;
+        o.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwt.Issuer,
+            ValidateAudience = true,
+            ValidAudience = jwt.Audience,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = signingKeys.Key,
+            ValidAlgorithms = new[] { SecurityAlgorithms.RsaSha256 },
+            ClockSkew = TimeSpan.FromSeconds(30),
+            NameClaimType = "sub",
+            RoleClaimType = "role"
+        };
+    });
+
+builder.Services.AddAuthorization(o =>
+{
+    o.AddPolicy("AdminOnly", p => p.RequireRole("Admin"));
+    o.AddPolicy("ProducerOnly", p => p.RequireRole("Producer"));
+    o.AddPolicy("InspectorOnly", p => p.RequireRole("Inspector"));
+    o.AddPolicy("WarehouseOnly", p => p.RequireRole("Warehouse"));
+    o.AddPolicy("ProducerOrWarehouse", p => p.RequireRole("Producer", "Warehouse"));
+    o.AddPolicy("WarehouseOrAdmin", p => p.RequireRole("Warehouse", "Admin"));
+});
+
+// Allowed browser origins come from config (Cors:AllowedOrigins). No origins configured
+// means no cross-origin access. Replaces the old AllowAnyOrigin policy.
+var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? Array.Empty<string>();
 builder.Services.AddCors(options =>
 {
-    options.AddPolicy("AllowAll", policy =>
-        policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod());
+    options.AddPolicy("Frontend", policy =>
+    {
+        if (origins.Length > 0)
+            policy.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod();
+    });
 });
 
 var app = builder.Build();
+
+// Development only: create/upgrade the local database and add the sample users.
+// Other environments apply migrations deliberately (see the CI migration script).
+if (app.Environment.IsDevelopment())
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    db.Database.Migrate();
+    TraceLinq.Data.Seeding.DbSeeder.Seed(db);
+}
 
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+else
+{
+    app.UseHsts();
+}
 
 app.UseHttpsRedirection();
-app.UseCors("AllowAll");
+app.UseRouting();
+app.UseCors("Frontend");
+app.UseRateLimiter();
+app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+// Lets integration tests reference the entry point.
+public partial class Program { }
