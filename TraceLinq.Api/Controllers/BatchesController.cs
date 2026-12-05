@@ -8,12 +8,12 @@ namespace TraceLinq.Api.Controllers;
 
 /// <summary>
 /// Batch lifecycle: Harvested, Processed, InTransit, Received, Sorting, Passed or Failed,
-/// Packed, Stored, Exported. Each step is limited to one role and is checked against the
+/// Packed, Stored, Exported, Delivered. Each step is limited to one role and is checked against the
 /// workflow on every request.
 /// </summary>
 [ApiController]
 [Route("api/batches")]
-[Authorize]
+[Authorize(Policy = "Staff")]
 [Produces("application/json")]
 [ProducesResponseType(StatusCodes.Status401Unauthorized)]
 [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -118,5 +118,16 @@ public class BatchesController : ControllerBase
     [ProducesResponseType(typeof(BatchDetailDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<BatchDetailDto>> Export(string id, CancellationToken ct) =>
         this.ToActionResult(await _batches.ExportAsync(id, User.UserId(), ct));
+
+    /// <summary>
+    /// Confirms a batch arrived: Exported becomes Delivered. Warehouse staff or admins. The order's
+    /// client can confirm the same thing with <c>POST /api/orders/{id}/batches/{batchId}/delivery</c>.
+    /// </summary>
+    /// <response code="409">The batch has not been exported yet, or was already delivered.</response>
+    [HttpPost("{id}/deliver")]
+    [Authorize(Policy = "WarehouseOrAdmin")]
+    [ProducesResponseType(typeof(BatchDetailDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<BatchDetailDto>> Deliver(string id, CancellationToken ct) =>
+        this.ToActionResult(await _batches.DeliverAsync(id, User.UserId(), ct));
 }
 

@@ -35,6 +35,9 @@ public interface IBatchService
     /// <summary>Stored to Exported.</summary>
     Task<ServiceResult<BatchDetailDto>> ExportAsync(string batchId, int userId, CancellationToken ct = default);
 
+    /// <summary>Exported to Delivered, confirmed by staff. (A client confirms through the orders endpoint instead.)</summary>
+    Task<ServiceResult<BatchDetailDto>> DeliverAsync(string batchId, int userId, CancellationToken ct = default);
+
     Task<PublicTraceDto?> TraceAsync(string batchId, CancellationToken ct = default);
     Task<IReadOnlyList<LocationDto>> GetLocationsAsync(CancellationToken ct = default);
 }
@@ -90,8 +93,13 @@ public class BatchService : IBatchService
         if (dateError != null)
             return Fail(ErrorKind.Invalid, dateError, "HarvestDate");
 
-        if (request.OrderId is null || !await _db.Orders.AnyAsync(o => o.OrderId == request.OrderId, ct))
+        var orderStatus = request.OrderId is null
+            ? null
+            : await _db.Orders.Where(o => o.OrderId == request.OrderId).Select(o => (OrderStatus?)o.Status).FirstOrDefaultAsync(ct);
+        if (orderStatus is null)
             return Fail(ErrorKind.Invalid, "That order does not exist.", "OrderId");
+        if (!OrderWorkflow.AcceptsBatches(orderStatus.Value))
+            return Fail(ErrorKind.Invalid, "That order is " + orderStatus + " and cannot take new batches.", "OrderId");
 
         for (var attempt = 1; attempt <= MaxIdAttempts; attempt++)
         {
@@ -106,7 +114,7 @@ public class BatchService : IBatchService
                 OriginLocation = origin,
                 HarvestDate = request.HarvestDate!.Value,
                 ProducerId = producerId,
-                OrderId = request.OrderId.Value,
+                OrderId = request.OrderId!.Value,
                 Status = BatchStatus.Harvested,
                 CreatedAt = Now
             });
@@ -115,6 +123,7 @@ public class BatchService : IBatchService
             try
             {
                 await _db.SaveChangesAsync(ct);
+                await OrderStatusSync.RefreshAsync(_db, request.OrderId.Value, ct);
                 return ServiceResult<BatchDetailDto>.Ok((await LoadDetailAsync(batchId, ct))!);
             }
             catch (DbUpdateException ex) when (BatchIdGenerator.IsDuplicateKey(ex))
@@ -355,6 +364,10 @@ public class BatchService : IBatchService
                 return null;
             }, ct: ct);
 
+    public Task<ServiceResult<BatchDetailDto>> DeliverAsync(string batchId, int userId, CancellationToken ct = default) =>
+        MoveAsync(batchId, BatchStatus.Delivered, userId, null, "delivered",
+            "This batch has already been delivered.", ct: ct);
+
     // ---------- helpers ----------
 
     // Moves a batch to a new status: finds it, checks the workflow, lets the caller validate and
@@ -396,6 +409,7 @@ public class BatchService : IBatchService
             return Fail(ErrorKind.Conflict, duplicateMessage);
         }
 
+        await OrderStatusSync.RefreshAsync(_db, batch.OrderId, ct);
         return ServiceResult<BatchDetailDto>.Ok((await LoadDetailAsync(batchId, ct))!);
     }
 
