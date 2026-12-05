@@ -1,84 +1,54 @@
-﻿# DOT-Final-Project-GR4 (TraceLinq)
+# Coffee Batch Tracker (Dev 3: frontend)
 
-Coffee export traceability backend: an ASP.NET Core Web API (`TraceLinq.Api`) using the EF Core data library (`TraceLinq.Data`). A client places an order, producers harvest batches against it, and each batch moves through a fixed lifecycle until the client confirms delivery. The previous Razor Pages UI was removed; a separate frontend will consume this API. The data model is described in `docs/DATA-MODEL.md`.
+Login, role-based menu, collapsible sidebar and a dashboard per role. It talks to the real TraceLinq API (Dev 2). There is no fake data any more.
 
-## Setup
-1. Install the .NET 10 SDK and SQL Server (LocalDB is fine).
-2. Set your connection string once. It is never committed:
-   `dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=(localdb)\MSSQLLocalDB;Database=SupplyChainDB;Trusted_Connection=True;TrustServerCertificate=True;" --project TraceLinq.Api`
-   (Deployed environments use the `ConnectionStrings__DefaultConnection` environment variable.)
-3. `dotnet tool restore`
-4. `dotnet run --project TraceLinq.Api --launch-profile http` - in Development the database is created and migrated automatically and sample data is added. Swagger UI is at `http://localhost:5295/swagger`.
+## Run it
+1. Run the API locally (Swagger is at `/swagger`; the API doc is `docs/API.md` once PR #9 is merged into `dev`).
+2. Set the API address in `js/config.js` (`API_BASE`). The API contract is in `docs/openapi.json`.
+3. Serve this folder from **`http://localhost:<port>`** (for example VS Code Live Server, but use `localhost`, not `127.0.0.1`). The refresh cookie is `SameSite=Strict`, so the app and the API must be on the same site, and `localhost` and `127.0.0.1` are different sites.
+4. Tell Dev 2 your exact origin (scheme, host, port) so it goes on the API's allowed list.
+5. Tests: `npm test` (Node 20+). They run the real `api.js` and `auth.js` against a fake `fetch`, no server needed.
 
-## Sample logins (password for all: Pass@123, Development only)
-admin (Admin), producer1 (Producer), inspector1 (Inspector), warehouse1 (Warehouse), client1 (Client)
+## Test accounts (password `Pass@123`)
+`admin`, `producer1`, `inspector1`, `warehouse1`, `client1`. Accounts are created by an admin (Users page), including Client accounts. There is no public sign-up.
 
-## Auth
-- `POST /api/auth/login` returns an RS256 JWT access token (15 minutes). Send it as `Authorization: Bearer <token>`. Claims: `sub` (user id) and `role`.
-- Login also sets a **refresh token** in an `httpOnly`, `SameSite=Strict` cookie (`refresh_token`, path `/api/auth`, 7 days). `POST /api/auth/refresh` swaps it for a new access token and a new cookie; each refresh token works once. Presenting an already-used one is treated as theft and ends every session of that account. `POST /api/auth/logout` revokes it. A browser frontend on another origin must send requests with credentials, and its origin must be in `Cors:AllowedOrigins`.
-- **Lockout:** 5 wrong passwords in a row lock the account for 15 minutes (a locked account refuses even the right password, with the same 401).
-- **Every request** re-checks that the account still exists, is active and still has the role in the token. Deactivating an account or changing its role takes effect on the next request, not when the token expires.
+Try the whole flow: `client1` places an order, `producer1` registers a batch, records processing and sends it in transit, `warehouse1` receives it, `inspector1` starts sorting and grades it, `warehouse1` packs, stores (pick a location) and exports, then `warehouse1` marks it delivered or `client1` confirms arrival on the order page.
 
-The signing key comes from `Jwt:PrivateKeyPem` (user-secrets or the `Jwt__PrivateKeyPem` environment variable, never a committed file). In Development a temporary key is generated at startup, so tokens stop working after a restart. Outside Development the API will not start without a key.
+## Folder map (separation of concerns)
+| File | One job |
+|---|---|
+| `index.html` | Page shell, loads the scripts |
+| `css/styles.css` | Looks only (colours have a job, explained in comments) |
+| `js/config.js` | The API address (`API_BASE`) |
+| `js/data.js` | Constants: the real batch statuses, roles, units |
+| `js/auth.js` | Access token in memory, refresh through the httpOnly cookie |
+| `js/api.js` | The only place that talks to the server. All endpoint URLs are in one table (`EP`) |
+| `js/rbac.js` | Role menu and the `STEPS` table: who does each batch step, its form and endpoint |
+| `js/ui.js` | Small helpers (escape text, badges, toast) |
+| `js/login.js`, `js/shell.js`, `js/pages.js` | Screens: login, sidebar and routing, role pages |
+| `js/main.js` | Start-up, idle sign-out |
+| `tests/` | Tests for login, refresh, each step call, menu and stage rules |
+| `.github/workflows/ci.yml` | CI/CD pipeline |
+| `deploy/security-headers.conf` | Server security headers |
+| `docs/` | Architecture, data flow, security, data protection |
 
-## Batch lifecycle
-`Harvested -> Processed -> InTransit -> Received -> Sorting -> Passed -> Packed -> Stored -> Exported -> Delivered`, or `Sorting -> Failed` (final). Every step is checked server-side against `BatchWorkflow` and writes a `StageEvent`. A batch cannot go in transit unless its moisture is within `BatchRules.MinMoisturePercent` to `MaxMoisturePercent` (9.0 to 12.5%).
+## Requirements checklist
+| Requirement | Status |
+|---|---|
+| Log in | Done against the real API. Accounts are made by an admin (no public sign-up) |
+| Dark mode, collapsible menu, accessibility | Done (unchanged). Lighthouse runs in CI |
+| 2FA | **Not built.** The API has no 2FA endpoint (the spec has no TOTP or email-code calls), so the second login step was removed. Needs a team decision and backend work first |
+| JWT | RS256 access token (15 min) kept in memory. Refresh token is an httpOnly cookie. On page load the app calls `/api/auth/refresh` |
+| Lockout | The server locks after 5 wrong passwords for 15 minutes. The screen shows the server's message |
+| Client orders | Client places an order directly (variety, quantity, unit, date), can cancel it while Open, and confirms delivery. No approval step |
+| Batch flow | Harvested, Processed, InTransit, Received, Sorting, Passed or Failed, Packed, Stored, Exported, Delivered. One form or button per step |
+| RBAC | Menu, page guard and the server. The server is the real check |
+| CI/CD | Tests, Lighthouse, then deploy to GitHub Pages from `main`. **Deployment target not agreed yet, see below** |
+| DPO, architecture, data flow docs | `docs/` (updated) |
+| Use "art", "ARTEX" | Not done: I don't know what these mean. Please tell me |
 
-An order is `Open` until its first batch is registered, then `Fulfilling`, then `Completed` once every batch that did not fail is delivered. A client can cancel an order only while it is `Open`.
-
-## Endpoints
-Full details and example bodies are in Swagger (`/swagger`). Staff means Admin, Producer, Inspector or Warehouse; a Client token gets 403 on the staff endpoints.
-
-| Method and path | Who | What |
-|---|---|---|
-| `POST /api/auth/login` | anyone (rate limited) | Get an access token and refresh cookie |
-| `POST /api/auth/refresh` | refresh cookie (rate limited) | New access token, new cookie |
-| `POST /api/auth/logout` | anyone | Revoke the refresh token |
-| `GET /api/auth/me` | signed in | Current user |
-| `GET /api/batches` | staff | List batches, paged (`page`, `pageSize` max 100, `status`). Producers only see their own |
-| `GET /api/batches/{id}` | staff | One batch with processing, inspection, storage and timeline (a producer gets 404 for someone else's) |
-| `POST /api/batches` | Producer | Register a batch against an existing order (`orderId` required) |
-| `POST /api/batches/{id}/processing` | Producer (owner) | Record processing: Harvested to Processed |
-| `POST /api/batches/{id}/transit` | Producer (owner) or Warehouse | Processed to InTransit (refused if moisture is out of range) |
-| `POST /api/batches/{id}/receive` | Warehouse | InTransit to Received |
-| `POST /api/batches/{id}/sorting` | Inspector | Received to Sorting |
-| `POST /api/batches/{id}/inspection` | Inspector | Sorting to Passed or Failed (`remarks` required on fail, optional `grade`) |
-| `POST /api/batches/{id}/pack` | Warehouse | Passed to Packed |
-| `POST /api/batches/{id}/store` | Warehouse | Packed to Stored, in a location |
-| `POST /api/batches/{id}/export` | Warehouse or Admin | Stored to Exported |
-| `POST /api/batches/{id}/deliver` | Warehouse or Admin | Exported to Delivered (a client can confirm the same step through the orders endpoint) |
-| `GET /api/locations` | staff | Storage locations |
-| `GET /api/orders` | signed in | List orders, paged (`status`). Clients only see their own |
-| `GET /api/orders/{id}` | signed in | An order with each batch's progress and timeline (a client gets 404 for someone else's) |
-| `POST /api/orders` | Client | Place an order |
-| `POST /api/orders/{id}/cancel` | Client (owner) or Admin | Cancel an Open order |
-| `POST /api/orders/{id}/batches/{batchId}/delivery` | Client (owner) or Admin | Exported to Delivered |
-| `GET /api/users`, `GET /api/users/{id}` | Admin | List or read accounts (`role`, `isActive`, paged) |
-| `POST /api/users` | Admin | Create an account, including Client accounts |
-| `PUT /api/users/{id}/role` | Admin | Change a role (not your own) |
-| `POST /api/users/{id}/deactivate`, `/activate` | Admin | Switch an account off or on (not your own) |
-| `GET /api/audit-logs` | Admin | Security and admin trail (`userId`, `batchId`, paged) |
-| `GET /api/trace/{batchId}` | anyone (rate limited) | Public QR lookup: stages and times only, no staff names, remarks or notes |
-
-What a client sees of a batch (`/api/orders/...`) is deliberately smaller than the staff view: no inspector remarks, no staff names, no storage details.
-
-Errors use the standard problem format: 400 (field errors), 401, 403 (wrong role), 404, 409 (wrong state), 429 (too many requests).
-
-## Rate limiting
-Per client IP, fixed window. Defaults per 60 seconds: 5 logins, 20 token refreshes and 30 public trace lookups. Change them with `RateLimit:LoginPermitLimit`, `RateLimit:RefreshPermitLimit`, `RateLimit:TracePermitLimit` and `RateLimit:WindowSeconds`. Behind a reverse proxy the proxy's address would be seen unless forwarded headers are configured.
-
-## API file for frontend developers
-`docs/openapi.json` is the whole API in OpenAPI format. Open it without running anything: go to https://editor.swagger.io, then File > Import file; or import it into Postman or Insomnia. A test fails if it drifts from the code. After changing an endpoint, DTO or XML comment, regenerate it with `UPDATE_OPENAPI=1 dotnet test --filter OpenApiTests` (PowerShell: `$env:UPDATE_OPENAPI=1` first) and commit the result.
-
-## Tests
-`dotnet test TraceLinq.sln`. Unit tests cover the batch and order rules, every status transition, lockout and refresh tokens (with a controllable clock). Integration tests start the real API in memory (in-memory database) and cover login, expired and forged tokens, wrong roles, producer and client scoping, the full batch lifecycle through delivery, account management and rate limiting. The in-memory database does not enforce unique indexes, so the real-database behavior is checked separately.
-
-Allowed browser origins are listed in `Cors:AllowedOrigins`. With none configured, cross-origin requests are refused.
-
-## Database changes
-Edit the models in `TraceLinq.Data`, then:
-`dotnet ef migrations add <Name> --project TraceLinq.Data --startup-project TraceLinq.Api`
-Migrations are applied automatically in Development only. Tell the group before renaming tables or columns.
-
-## CI
-`.github/workflows/ci.yml` builds, tests, checks formatting, scans for vulnerable packages and generates the migration script on every pull request.
+## Open points (need the team)
+- **Where to host.** The refresh cookie only works when the app and the API share a site (for example `app.example.com` and `api.example.com`). From `github.io` calling another domain, refresh fails silently and every reload logs the user out. The CI job that deploys to GitHub Pages stays as it was until this is decided.
+- **2FA:** the API has none. If it is required, Dev 1/Dev 2 must add it first (TOTP or email).
+- **Sign-up:** dropped for now. Admins create Client accounts.
+- **Not built yet** (the API has them): audit log, change a user's role, public trace page.
