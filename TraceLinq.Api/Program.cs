@@ -16,6 +16,16 @@ builder.Services.AddControllers()
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(o =>
 {
+    o.SwaggerDoc("v1", new OpenApiInfo
+    {
+        Title = "TraceLinq API",
+        Version = "v1",
+        Description = "Coffee export traceability: orders, batches and their lifecycle, accounts and the audit log. "
+            + "Sign in with POST /api/auth/login, then send the access token as 'Authorization: Bearer <token>'. "
+            + "Each refresh token (httpOnly cookie) works once. Enums are sent as names. "
+            + "A fuller walkthrough is in docs/API.md."
+    });
+
     var xml = Path.Combine(AppContext.BaseDirectory, "TraceLinq.Api.xml");
     if (File.Exists(xml)) o.IncludeXmlComments(xml);
 

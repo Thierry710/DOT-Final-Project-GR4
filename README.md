@@ -67,6 +67,9 @@ Errors use the standard problem format: 400 (field errors), 401, 403 (wrong role
 ## Rate limiting
 Per client IP, fixed window. Defaults per 60 seconds: 5 logins, 20 token refreshes and 30 public trace lookups. Change them with `RateLimit:LoginPermitLimit`, `RateLimit:RefreshPermitLimit`, `RateLimit:TracePermitLimit` and `RateLimit:WindowSeconds`. Behind a reverse proxy the proxy's address would be seen unless forwarded headers are configured.
 
+## API file for frontend developers
+`docs/openapi.json` is the whole API in OpenAPI format. Open it without running anything: go to https://editor.swagger.io, then File > Import file; or import it into Postman or Insomnia. A test fails if it drifts from the code. After changing an endpoint, DTO or XML comment, regenerate it with `UPDATE_OPENAPI=1 dotnet test --filter OpenApiTests` (PowerShell: `$env:UPDATE_OPENAPI=1` first) and commit the result.
+
 ## Tests
 `dotnet test TraceLinq.sln`. Unit tests cover the batch and order rules, every status transition, lockout and refresh tokens (with a controllable clock). Integration tests start the real API in memory (in-memory database) and cover login, expired and forged tokens, wrong roles, producer and client scoping, the full batch lifecycle through delivery, account management and rate limiting. The in-memory database does not enforce unique indexes, so the real-database behavior is checked separately.
 
