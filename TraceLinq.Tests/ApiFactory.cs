@@ -70,6 +70,7 @@ public class ApiFactory : WebApplicationFactory<Program>
             new User { Username = "inspector1", FullName = "Ines Inspector", PasswordHash = hash, Role = UserRole.Inspector },
             new User { Username = "warehouse1", FullName = "Will Warehouse", PasswordHash = hash, Role = UserRole.Warehouse },
             new User { Username = "client1", FullName = "Cleo Client", PasswordHash = hash, Role = UserRole.Client },
+            new User { Username = "client2", FullName = "Carl Client", PasswordHash = hash, Role = UserRole.Client },
             new User { Username = "retired", FullName = "Gone Away", PasswordHash = hash, Role = UserRole.Producer, IsActive = false });
         db.Locations.Add(new Location { LocationName = "Cold Room A" });
         db.SaveChanges();
@@ -107,6 +108,14 @@ public class ApiFactory : WebApplicationFactory<Program>
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         db.Users.Single(u => u.Username == username).IsActive = false;
         db.SaveChanges();
+    }
+
+    /// <summary>Runs a read or write against the test database.</summary>
+    public T WithDb<T>(Func<AppDbContext, T> action)
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return action(db);
     }
 
     public int UserId(string username)

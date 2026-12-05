@@ -544,19 +544,43 @@ public class BatchServiceTests
     // ---------- the whole chain ----------
 
     [Fact]
+    public async Task Deliver_needs_an_exported_batch_is_final_and_completes_the_order()
+    {
+        var stored = await StoredAsync();
+        Assert.Equal(ErrorKind.Conflict, (await _service.DeliverAsync(stored, _warehouse.UserId)).Kind);
+        Assert.Equal(BatchStatus.Stored, StatusOf(stored));
+
+        Ok(await _service.ExportAsync(stored, _warehouse.UserId));
+        Assert.Equal(OrderStatus.Fulfilling, _db.Orders.AsNoTracking().Single().Status);
+
+        var batch = Ok(await _service.DeliverAsync(stored, _warehouse.UserId));
+
+        Assert.Equal(BatchStatus.Delivered, batch.Status);
+        Assert.Equal("Will Warehouse", batch.Timeline.Last().UserName);
+        // Every batch of the order is delivered, so the order is complete.
+        Assert.Equal(OrderStatus.Completed, _db.Orders.AsNoTracking().Single().Status);
+
+        // Delivered is final.
+        Assert.Equal(ErrorKind.Conflict, (await _service.DeliverAsync(stored, _warehouse.UserId)).Kind);
+        Assert.Equal(ErrorKind.NotFound, (await _service.DeliverAsync("BT-00000000-001", _warehouse.UserId)).Kind);
+    }
+
+    [Fact]
     public async Task A_batch_walks_the_whole_chain_and_every_step_leaves_one_stage_event()
     {
         var id = await StoredAsync();
         Ok(await _service.ExportAsync(id, _warehouse.UserId));
+        Ok(await _service.DeliverAsync(id, _admin.UserId));
 
         var batch = Ok(await _service.GetAsync(id, _producer.UserId, UserRole.Producer));
 
         Assert.Equal(new[]
         {
             BatchStatus.Harvested, BatchStatus.Processed, BatchStatus.InTransit, BatchStatus.Received,
-            BatchStatus.Sorting, BatchStatus.Passed, BatchStatus.Packed, BatchStatus.Stored, BatchStatus.Exported
+            BatchStatus.Sorting, BatchStatus.Passed, BatchStatus.Packed, BatchStatus.Stored, BatchStatus.Exported,
+            BatchStatus.Delivered
         }, batch.Timeline.Select(e => e.Status));
-        Assert.Equal(9, _db.StageEvents.Count(e => e.BatchId == id));
+        Assert.Equal(10, _db.StageEvents.Count(e => e.BatchId == id));
     }
 
     [Fact]

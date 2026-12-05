@@ -45,6 +45,8 @@ builder.Services.AddSingleton(signingKeys);
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IBatchService, BatchService>();
+builder.Services.AddScoped<IOrderService, OrderService>();
+builder.Services.AddScoped<IUserService, UserService>();
 builder.Services.AddSingleton(TimeProvider.System);
 
 // ---- Rate limiting (per client IP) ----
@@ -72,6 +74,7 @@ builder.Services.AddRateLimiter(o =>
 
     AddPerIpPolicy(RateLimitPolicies.Login, rateLimit.LoginPermitLimit);
     AddPerIpPolicy(RateLimitPolicies.PublicTrace, rateLimit.TracePermitLimit);
+    AddPerIpPolicy(RateLimitPolicies.Refresh, rateLimit.RefreshPermitLimit);
 });
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -93,6 +96,28 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             NameClaimType = "sub",
             RoleClaimType = "role"
         };
+
+        // A signed token is not enough: the account must still exist, be active and still have the
+        // role the token says. This is what makes deactivating an account or changing its role
+        // take effect on the next request instead of when the token expires.
+        o.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                var sub = context.Principal?.FindFirst("sub")?.Value;
+                var role = context.Principal?.FindFirst("role")?.Value;
+                var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+
+                var userId = int.TryParse(sub, out var id) ? id : 0;
+                var current = await db.Users.AsNoTracking()
+                    .Where(u => u.UserId == userId)
+                    .Select(u => new { u.IsActive, u.Role })
+                    .FirstOrDefaultAsync(context.HttpContext.RequestAborted);
+
+                if (current is null || !current.IsActive || current.Role.ToString() != role)
+                    context.Fail("The account is gone, deactivated, or its role changed.");
+            }
+        };
     });
 
 builder.Services.AddAuthorization(o =>
@@ -103,6 +128,9 @@ builder.Services.AddAuthorization(o =>
     o.AddPolicy("WarehouseOnly", p => p.RequireRole("Warehouse"));
     o.AddPolicy("ProducerOrWarehouse", p => p.RequireRole("Producer", "Warehouse"));
     o.AddPolicy("WarehouseOrAdmin", p => p.RequireRole("Warehouse", "Admin"));
+    o.AddPolicy("Staff", p => p.RequireRole("Admin", "Producer", "Inspector", "Warehouse"));
+    o.AddPolicy("ClientOnly", p => p.RequireRole("Client"));
+    o.AddPolicy("ClientOrAdmin", p => p.RequireRole("Client", "Admin"));
 });
 
 // Allowed browser origins come from config (Cors:AllowedOrigins). No origins configured
@@ -113,7 +141,7 @@ builder.Services.AddCors(options =>
     options.AddPolicy("Frontend", policy =>
     {
         if (origins.Length > 0)
-            policy.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod();
+            policy.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod().AllowCredentials();
     });
 });
 

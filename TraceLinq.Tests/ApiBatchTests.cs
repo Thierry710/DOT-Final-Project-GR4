@@ -81,6 +81,7 @@ public class ApiBatchTests : IClassFixture<ApiFactory>
             (warehouse, "pack", null, BatchStatus.Packed),
             (warehouse, "store", new { locationName = "Cold Room A" }, BatchStatus.Stored),
             (admin, "export", null, BatchStatus.Exported),
+            (warehouse, "deliver", null, BatchStatus.Delivered),
         };
         foreach (var s in steps)
         {
@@ -90,7 +91,7 @@ public class ApiBatchTests : IClassFixture<ApiFactory>
         }
 
         var final = await ReadAsync(await producer.GetAsync($"/api/batches/{id}"));
-        Assert.Equal(9, final.Timeline.Count);
+        Assert.Equal(10, final.Timeline.Count);
         Assert.NotNull(final.Processing);
         Assert.NotNull(final.QualityCheck);
         Assert.NotNull(final.Storage!.DispatchedAt);
@@ -99,7 +100,7 @@ public class ApiBatchTests : IClassFixture<ApiFactory>
         var trace = await _factory.CreateClient().GetAsync($"/api/trace/{id}");
         Assert.Equal(HttpStatusCode.OK, trace.StatusCode);
         var raw = await trace.Content.ReadAsStringAsync();
-        Assert.Contains("\"status\":\"Exported\"", raw);
+        Assert.Contains("\"status\":\"Delivered\"", raw);
         Assert.DoesNotContain("Pat Producer", raw);
         Assert.DoesNotContain("Ines Inspector", raw);
         Assert.DoesNotContain("Will Warehouse", raw);
@@ -265,6 +266,9 @@ public class ApiBatchTests : IClassFixture<ApiFactory>
     [InlineData("producer1", "pack", HttpStatusCode.Forbidden)]
     [InlineData("producer1", "store", HttpStatusCode.Forbidden)]
     [InlineData("producer1", "export", HttpStatusCode.Forbidden)]
+    [InlineData("producer1", "deliver", HttpStatusCode.Forbidden)]
+    [InlineData("inspector1", "deliver", HttpStatusCode.Forbidden)]
+    [InlineData("client1", "deliver", HttpStatusCode.Forbidden)]
     [InlineData("inspector1", "processing", HttpStatusCode.Forbidden)]
     [InlineData("inspector1", "transit", HttpStatusCode.Forbidden)]
     [InlineData("inspector1", "receive", HttpStatusCode.Forbidden)]

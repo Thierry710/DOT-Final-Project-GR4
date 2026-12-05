@@ -8,7 +8,7 @@ namespace TraceLinq.Api.Controllers;
 /// <summary>Storage locations a batch can be received into.</summary>
 [ApiController]
 [Route("api/locations")]
-[Authorize]
+[Authorize(Policy = "Staff")]
 [Produces("application/json")]
 public class LocationsController : ControllerBase
 {
