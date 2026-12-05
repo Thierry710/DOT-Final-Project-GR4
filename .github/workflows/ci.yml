@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  SOLUTION: TraceLinq.sln
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore $SOLUTION
+
+      - name: Build
+        run: dotnet build $SOLUTION --no-restore --configuration Release
+
+      - name: Test
+        run: dotnet test $SOLUTION --no-build --configuration Release
+
+      # Fails the build if any direct or transitive package has a known vulnerability.
+      - name: Vulnerable packages
+        run: |
+          dotnet list $SOLUTION package --vulnerable --include-transitive 2>&1 | tee vulnerable.txt
+          if grep -q "has the following vulnerable packages" vulnerable.txt; then
+            echo "::error::Vulnerable packages found (see log above)."
+            exit 1
+          fi
+
+      - name: Format check
+        run: dotnet format $SOLUTION --verify-no-changes --no-restore
+
+      # Proves the migrations generate valid SQL, so a broken migration fails here, not at setup.
+      - name: Migration script
+        run: |
+          dotnet tool restore
+          dotnet ef migrations script --idempotent \
+            --project TraceLinq.Data --startup-project TraceLinq.Api \
+            --output migrations.sql
+
+  # Only after a merge to main. Deployment is not set up yet; this keeps the build outputs.
+  publish:
+    needs: build-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Publish API
+        run: dotnet publish TraceLinq.Api -c Release -o out/api
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tracelinq-${{ github.sha }}
+          path: out/
+          retention-days: 14
+
+# Secrets: when a deployed environment exists, add the connection string and the JWT key as
+# GitHub Actions secrets (Jwt__PrivateKeyPem, ConnectionStrings__DefaultConnection).
+# Never put them in this file or in appsettings.json.

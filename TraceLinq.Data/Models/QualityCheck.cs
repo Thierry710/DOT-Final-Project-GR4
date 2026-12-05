@@ -13,6 +13,10 @@ public class QualityCheck
 
     public QualityResult Result { get; set; }
 
+    // Cupping/export grade, e.g. "AA", "A", "B".
+    [MaxLength(10)]
+    public string? Grade { get; set; }
+
     [MaxLength(300)]
     public string? Remarks { get; set; }
 

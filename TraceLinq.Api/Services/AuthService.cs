@@ -1,0 +1,183 @@
+using System.Security.Cryptography;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using TraceLinq.Api.DTOs;
+using TraceLinq.Api.Options;
+using TraceLinq.Data;
+using TraceLinq.Data.Models;
+using TraceLinq.Data.Security;
+
+namespace TraceLinq.Api.Services;
+
+/// <summary>A successful login or refresh: the access token for the body, the refresh token for the cookie.</summary>
+public record AuthResult(LoginResponse Login, string RefreshToken, DateTime RefreshExpiresAt);
+
+public interface IAuthService
+{
+    /// <summary>Returns the login result, or null when the username or password is wrong or the account is locked.</summary>
+    Task<AuthResult?> LoginAsync(string username, string password, CancellationToken ct = default);
+
+    /// <summary>
+    /// Swaps a refresh token for a new access token and a new refresh token (the old one stops working).
+    /// Returns null when the token is unknown, expired or already used.
+    /// </summary>
+    Task<AuthResult?> RefreshAsync(string refreshToken, CancellationToken ct = default);
+
+    /// <summary>Stops a refresh token from working. Does nothing if it is unknown.</summary>
+    Task LogoutAsync(string? refreshToken, CancellationToken ct = default);
+}
+
+public class AuthService : IAuthService
+{
+    /// <summary>Wrong passwords in a row before the account is locked.</summary>
+    public const int MaxFailedAttempts = 5;
+
+    /// <summary>How long a locked account stays locked.</summary>
+    public const int LockoutMinutes = 15;
+
+    // Checked against this when the user does not exist, so an unknown username takes about
+    // as long as a wrong password and the two cannot be told apart by timing.
+    private static readonly string DummyHash = PasswordHasher.Hash("not-a-real-password");
+
+    private readonly AppDbContext _db;
+    private readonly ITokenService _tokens;
+    private readonly JwtOptions _options;
+    private readonly TimeProvider _time;
+
+    public AuthService(AppDbContext db, ITokenService tokens, IOptions<JwtOptions> options, TimeProvider time)
+    {
+        _db = db;
+        _tokens = tokens;
+        _options = options.Value;
+        _time = time;
+    }
+
+    private DateTime Now => _time.GetLocalNow().DateTime;
+
+    public async Task<AuthResult?> LoginAsync(string username, string password, CancellationToken ct = default)
+    {
+        var name = username.Trim();
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Username == name && u.IsActive, ct);
+
+        var passwordOk = PasswordHasher.Verify(password, user?.PasswordHash ?? DummyHash);
+        if (user is null)
+            return null;
+
+        var now = Now;
+
+        // A locked account refuses even the right password, and says nothing different about why.
+        if (user.LockoutEnd != null && user.LockoutEnd > now)
+            return null;
+
+        if (!passwordOk)
+        {
+            user.FailedLoginAttempts++;
+            if (user.FailedLoginAttempts >= MaxFailedAttempts)
+            {
+                user.LockoutEnd = now.AddMinutes(LockoutMinutes);
+                user.FailedLoginAttempts = 0;
+                _db.AuditLogs.Add(new AuditLog
+                {
+                    UserId = user.UserId,
+                    Action = "Account locked for " + LockoutMinutes + " minutes after " + MaxFailedAttempts + " failed logins",
+                    CreatedAt = now
+                });
+            }
+            await _db.SaveChangesAsync(ct);
+            return null;
+        }
+
+        user.FailedLoginAttempts = 0;
+        user.LockoutEnd = null;
+        _db.AuditLogs.Add(new AuditLog { UserId = user.UserId, Action = "Login (API)", CreatedAt = now });
+
+        var result = IssueTokens(user, now);
+        await _db.SaveChangesAsync(ct);
+        return result;
+    }
+
+    public async Task<AuthResult?> RefreshAsync(string refreshToken, CancellationToken ct = default)
+    {
+        var hash = Hash(refreshToken);
+        var stored = await _db.RefreshTokens.Include(t => t.User)
+            .FirstOrDefaultAsync(t => t.TokenHash == hash, ct);
+        if (stored is null)
+            return null;
+
+        var now = Now;
+
+        // A token that was already used being presented again means it may have been stolen:
+        // end every session of that account.
+        if (stored.RevokedAt != null)
+        {
+            await RevokeAllAsync(stored.UserId, now, ct);
+            _db.AuditLogs.Add(new AuditLog
+            {
+                UserId = stored.UserId,
+                Action = "Refresh token reused: all sessions revoked",
+                CreatedAt = now
+            });
+            await _db.SaveChangesAsync(ct);
+            return null;
+        }
+
+        var user = stored.User;
+        if (stored.ExpiresAt <= now || !user.IsActive || (user.LockoutEnd != null && user.LockoutEnd > now))
+            return null;
+
+        stored.RevokedAt = now;
+        var result = IssueTokens(user, now);
+        await _db.SaveChangesAsync(ct);
+        return result;
+    }
+
+    public async Task LogoutAsync(string? refreshToken, CancellationToken ct = default)
+    {
+        if (string.IsNullOrEmpty(refreshToken))
+            return;
+
+        var hash = Hash(refreshToken);
+        var stored = await _db.RefreshTokens.FirstOrDefaultAsync(t => t.TokenHash == hash && t.RevokedAt == null, ct);
+        if (stored is null)
+            return;
+
+        stored.RevokedAt = Now;
+        await _db.SaveChangesAsync(ct);
+    }
+
+    public static UserDto ToDto(User u) => new(u.UserId, u.Username, u.FullName, u.Role.ToString());
+
+    // ---------- helpers ----------
+
+    // Creates the access token and a new refresh token (saved with the next SaveChanges).
+    private AuthResult IssueTokens(User user, DateTime now)
+    {
+        var (accessToken, expires) = _tokens.CreateAccessToken(user);
+
+        var raw = Base64Url(RandomNumberGenerator.GetBytes(32));
+        var refreshExpires = now.AddDays(_options.RefreshTokenDays);
+        _db.RefreshTokens.Add(new RefreshToken
+        {
+            UserId = user.UserId,
+            TokenHash = Hash(raw),
+            CreatedAt = now,
+            ExpiresAt = refreshExpires
+        });
+
+        return new AuthResult(new LoginResponse(accessToken, expires, ToDto(user)), raw, refreshExpires);
+    }
+
+    private async Task RevokeAllAsync(int userId, DateTime now, CancellationToken ct)
+    {
+        var live = await _db.RefreshTokens.Where(t => t.UserId == userId && t.RevokedAt == null).ToListAsync(ct);
+        foreach (var token in live)
+            token.RevokedAt = now;
+    }
+
+    // Only the hash is stored, so a copy of the database cannot be used to refresh anyone's session.
+    private static string Hash(string token) =>
+        Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token)));
+
+    private static string Base64Url(byte[] bytes) =>
+        Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+}
