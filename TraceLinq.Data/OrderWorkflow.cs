@@ -9,16 +9,23 @@ public static class OrderWorkflow
     public static bool AcceptsBatches(OrderStatus status) =>
         status == OrderStatus.Open || status == OrderStatus.Fulfilling;
 
-    // A client can only cancel an order nothing has been harvested for yet.
-    public static bool CanCancel(OrderStatus status) => status == OrderStatus.Open;
+    // A client can cancel an order nothing has been harvested for yet, or one that can
+    // never be fulfilled because every batch registered against it has failed.
+    public static bool CanCancel(OrderStatus status, bool allBatchesFailed = false) =>
+        status == OrderStatus.Open || (status == OrderStatus.Fulfilling && allBatchesFailed);
 
-    // The status an order should have, given its current status and the status of each batch.
+    public readonly record struct BatchProgress(BatchStatus Status, decimal Quantity);
+
+    // The status an order should have, given its current status, how much was ordered, and
+    // the status/quantity of each of its batches.
     //   - Cancelled and Completed are final.
     //   - No batches yet: Open.
-    //   - At least one batch delivered, and every batch that has not failed is delivered: Completed.
-    //     (A failed batch can never be delivered, so it does not hold the order back.)
-    //   - Otherwise: Fulfilling.
-    public static OrderStatus NextStatus(OrderStatus current, IReadOnlyCollection<BatchStatus> batches)
+    //   - The total quantity of Delivered batches meets or exceeds what was ordered, AND no
+    //     batch is still in progress (not yet Delivered or Failed): Completed.
+    //   - Otherwise: Fulfilling (a failed batch does not hold the order back by itself, but
+    //     does not count toward the delivered total either).
+    public static OrderStatus NextStatus(
+        OrderStatus current, decimal orderQuantity, IReadOnlyCollection<BatchProgress> batches)
     {
         if (current == OrderStatus.Cancelled || current == OrderStatus.Completed)
             return current;
@@ -26,10 +33,8 @@ public static class OrderWorkflow
         if (batches.Count == 0)
             return OrderStatus.Open;
 
-        var live = batches.Where(s => s != BatchStatus.Failed).ToList();
-        if (live.Count > 0 && live.All(s => s == BatchStatus.Delivered))
-            return OrderStatus.Completed;
-
-        return OrderStatus.Fulfilling;
+        var delivered = batches.Where(b => b.Status == BatchStatus.Delivered).Sum(b => b.Quantity);
+        var anyInProgress = batches.Any(b => b.Status != BatchStatus.Delivered && b.Status != BatchStatus.Failed);
+        return delivered >= orderQuantity && !anyInProgress ? OrderStatus.Completed : OrderStatus.Fulfilling;
     }
 }

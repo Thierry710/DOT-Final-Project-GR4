@@ -99,6 +99,10 @@ namespace TraceLinq.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
                     b.HasKey("BatchId");
 
                     b.HasIndex("OrderId");
