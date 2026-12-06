@@ -257,6 +257,58 @@
         }
       }
     },
+    "/api/auth/change-password": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Changes the signed-in user's own password. Every refresh token (every other session)\r\nis revoked, so this device stays signed in but all others must log in again.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "The current password is wrong, or the new one does not meet the rules.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/me": {
       "get": {
         "tags": [
@@ -1657,7 +1709,7 @@
         "tags": [
           "Orders"
         ],
-        "summary": "Cancels an order that has no batches yet. The client who owns it, or an admin.",
+        "summary": "Cancels an order that has no batches yet, or one where every batch has failed. The client\r\nwho owns it, or an admin.",
         "parameters": [
           {
             "name": "id",
@@ -1701,7 +1753,7 @@
             }
           },
           "409": {
-            "description": "The order is not Open.",
+            "description": "The order is not Open, and is not Fulfilling with every batch Failed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2409,6 +2461,168 @@
           }
         }
       }
+    },
+    "/api/users/{id}/reset-password": {
+      "post": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Sets a new random temporary password and returns it once - it is never stored or shown\r\nagain. Share it with the account holder in person or over a secure channel.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetPasswordResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/{id}/unlock": {
+      "post": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Clears a lockout so the account can sign in again immediately.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The account is not currently locked out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAdminDto"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2626,6 +2840,28 @@
         },
         "additionalProperties": false,
         "description": "One page of results."
+      },
+      "ChangePasswordRequest": {
+        "required": [
+          "currentPassword",
+          "newPassword"
+        ],
+        "type": "object",
+        "properties": {
+          "currentPassword": {
+            "maxLength": 200,
+            "minLength": 0,
+            "type": "string"
+          },
+          "newPassword": {
+            "maxLength": 200,
+            "minLength": 0,
+            "type": "string",
+            "description": "At least 8 characters, with at least one letter and one digit."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Body of `POST /api/auth/change-password`."
       },
       "ChangeRoleRequest": {
         "required": [
@@ -3097,39 +3333,8 @@
             "type": "string",
             "nullable": true
           },
-          "variety": {
-            "$ref": "#/components/schemas/CoffeeVariety"
-          },
-          "quantity": {
-            "type": "number",
-            "format": "double"
-          },
-          "unit": {
-            "type": "string",
-            "nullable": true
-          },
-          "originLocation": {
-            "type": "string",
-            "nullable": true
-          },
-          "harvestDate": {
-            "type": "string",
-            "format": "date"
-          },
           "status": {
             "$ref": "#/components/schemas/BatchStatus"
-          },
-          "qualityResult": {
-            "$ref": "#/components/schemas/QualityResult"
-          },
-          "checkedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          },
-          "storageLocation": {
-            "type": "string",
-            "nullable": true
           },
           "timeline": {
             "type": "array",
@@ -3140,7 +3345,7 @@
           }
         },
         "additionalProperties": false,
-        "description": "What anyone who scans the QR code may see. Deliberately has no staff names, remarks, notes or user ids."
+        "description": "What anyone who scans the QR code may see: the stage and timeline only. Deliberately has no\r\nquantity, origin, harvest date, quality result or storage location - those are operational\r\ndetails, not something a public, unauthenticated lookup should expose."
       },
       "QualityCheckDto": {
         "type": "object",
@@ -3218,6 +3423,17 @@
         },
         "additionalProperties": false,
         "description": "Body of `POST /api/batches`."
+      },
+      "ResetPasswordResponse": {
+        "type": "object",
+        "properties": {
+          "temporaryPassword": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Returned once, right after `POST /api/users/{id}/reset-password`. Share it with the\r\naccount holder in person or over a secure channel: the server never stores or shows it again."
       },
       "StageEventDto": {
         "type": "object",
@@ -3299,6 +3515,9 @@
             "$ref": "#/components/schemas/UserRole"
           },
           "isActive": {
+            "type": "boolean"
+          },
+          "isLocked": {
             "type": "boolean"
           },
           "createdAt": {

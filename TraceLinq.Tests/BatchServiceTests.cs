@@ -406,7 +406,8 @@ public class BatchServiceTests
         Assert.Equal(BatchStatus.Passed, batch.Status);
         Assert.Equal("Ines Inspector", batch.QualityCheck!.InspectorName);
         Assert.Equal("Clean cup", batch.QualityCheck.Remarks);
-        Assert.Empty(_db.AuditLogs.Where(a => a.BatchId == id));
+        // Registration itself is logged, but a passing inspection is not (only a failed one is).
+        Assert.DoesNotContain(_db.AuditLogs.Where(a => a.BatchId == id), a => a.Action.Contains("nspect"));
     }
 
     [Fact]

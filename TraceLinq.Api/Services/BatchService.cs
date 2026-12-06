@@ -401,6 +401,7 @@ public class BatchService : IBatchService
         }
 
         batch.Status = to;
+        batch.Version++;
         AddStageEvent(batchId, to, userId);
 
         try

@@ -157,6 +157,7 @@ public class OrderService : IOrderService
                 "Batch " + batchId + " cannot be confirmed as delivered because its status is " + batch.Status + ".");
 
         batch.Status = BatchStatus.Delivered;
+        batch.Version++;
         _db.StageEvents.Add(new StageEvent
         {
             BatchId = batchId,
@@ -171,7 +172,15 @@ public class OrderService : IOrderService
             BatchId = batchId,
             CreatedAt = Now
         });
-        await _db.SaveChangesAsync(ct);
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            _db.ChangeTracker.Clear();
+            return Fail(ErrorKind.Conflict, "Batch " + batchId + " was changed by another request. Reload and try again.");
+        }
 
         await OrderStatusSync.RefreshAsync(_db, orderId, ct);
         return ServiceResult<OrderDetailDto>.Ok((await LoadDetailAsync(orderId, ct))!);

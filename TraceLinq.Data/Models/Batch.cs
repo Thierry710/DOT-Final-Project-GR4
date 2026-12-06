@@ -30,10 +30,12 @@ public class Batch
     public DateTime CreatedAt { get; set; }
 
     // Lets EF detect two concurrent requests both moving this batch's status forward: the
-    // second SaveChanges sees a stale RowVersion and throws DbUpdateConcurrencyException
-    // instead of silently overwriting the first request's change.
-    [Timestamp]
-    public byte[] RowVersion { get; set; } = null!;
+    // service increments this on every move, so the second SaveChanges sees a stale value
+    // and throws DbUpdateConcurrencyException instead of silently overwriting the first
+    // request's change. A plain incrementing int (set by the app, not the database) behaves
+    // the same on every provider, including the in-memory one the tests use.
+    [ConcurrencyCheck]
+    public int Version { get; set; }
 
     public User Producer { get; set; } = null!;
     public Order Order { get; set; } = null!;
