@@ -8,8 +8,9 @@ test("the statuses are the backend's list (Failed is separate and final)", () =>
   assert.deepStrictEqual(ev("[...STAGES, FAILED]").sort(), ["Harvested","Processed","InTransit","Received","Sorting","Passed","Failed","Packed","Stored","Exported","Delivered"].sort());
 });
 test("each role sees only its own menu links; the Requests page is gone", () => {
-  assert.deepStrictEqual(ev("MENU.client.map(m=>m[0])"), ["overview", "orders", "place"]);
-  assert.deepStrictEqual(ev("MENU.admin.map(m=>m[0])"), ["overview", "orders", "users"]);
+  assert.deepStrictEqual(ev("MENU.client.map(m=>m[0])"), ["overview", "orders", "place", "track"]);
+  assert.deepStrictEqual(ev("MENU.producer.map(m=>m[0])"), ["overview", "orders", "batches", "track"]);
+  assert.deepStrictEqual(ev("MENU.admin.map(m=>m[0])"), ["overview", "orders", "batches", "users", "audit", "track"]);
   assert.strictEqual(ev("Object.values(MENU).flat().some(m=>m[0]==='requests')"), false);
 });
 test("forbidden pages are blocked", () => {
@@ -20,6 +21,12 @@ test("forbidden pages are blocked", () => {
   assert.strictEqual(ev("allowed('nobody','overview')"), false);
   assert.strictEqual(ev("allowed('client','order-5')"), true);
   assert.strictEqual(ev("allowed('producer','order-5')"), false);
+  assert.strictEqual(ev("allowed('client','batch-BT-1')"), false);          // clients never see staff batch pages
+  assert.strictEqual(ev("allowed('inspector','batch-BT-1')"), true);
+  assert.strictEqual(ev("allowed('client','audit') || allowed('producer','audit') || allowed('warehouse','audit')"), false);
+  assert.strictEqual(ev("allowed('admin','audit')"), true);
+  assert.strictEqual(ev("allowed('client','trace-BT-1') && allowed('admin','trace-BT-1')"), true);   // public lookup
+  assert.strictEqual(ev("allowed('client','queue') || allowed('client','stages') || allowed('client','batches')"), false);
 });
 test("who does what, as the spec says", () => {
   assert.strictEqual(ev("canMove('producer','Harvested') && canMove('producer','Processed')"), true);
@@ -30,6 +37,12 @@ test("who does what, as the spec says", () => {
   assert.strictEqual(ev("['Harvested','Processed','InTransit','Passed','Packed','Stored','Exported'].some(s => canMove('inspector', s))"), false);
   assert.strictEqual(ev("STAGES.concat(['Failed']).some(s => canMove('client', s))"), false);
   assert.strictEqual(ev("canMove('warehouse','Delivered') || canMove('warehouse','Failed')"), false);
+});
+test("the API's two-role endpoints are offered to both roles (transit, export, deliver)", () => {
+  assert.strictEqual(ev("canMove('producer','Processed') && canMove('warehouse','Processed')"), true);
+  assert.strictEqual(ev("canMove('admin','Stored') && canMove('admin','Exported')"), true);
+  assert.strictEqual(ev("canMove('admin','Harvested') || canMove('admin','Received') || canMove('admin','Sorting') || canMove('admin','Packed')"), false);
+  assert.strictEqual(ev("canMove('inspector','Processed') || canMove('inspector','Stored') || canMove('inspector','Exported')"), false);
 });
 test("every non-final status has exactly one step", () => {
   assert.deepStrictEqual(ev("Object.keys(STEPS)"), ev("STAGES.slice(0, -1)"));
@@ -89,7 +102,7 @@ test("order detail is turned into batches with timelines; list reads the paged {
     "GET /api/orders?pageSize=100":ok({items:[{orderId:12, variety:"Typica", quantity:100, unit:"kg", status:"Open", batchCount:0}], page:1, pageSize:100, totalCount:1})});
   await run(`await api.login("c", "x")`);
   const o = JSON.parse(await run(`return JSON.stringify(await api.order(12))`));
-  assert.deepStrictEqual([o.id, o.requestedDate, o.batches[0].code, o.batches[0].history[0]], ["12", "2026-12-30", "BT-1", {stage:"Harvested", at:"2026-11-30"}]);
+  assert.deepStrictEqual([o.id, o.requestedDate, o.batches[0].code, o.batches[0].history[0]], ["12", "2026-12-30", "BT-1", {stage:"Harvested", at:"2026-11-30", time:"08:00"}]);
   assert.strictEqual(await run(`return (await api.orders())[0].batchCount`), 0);
 });
 test("client can cancel an order and confirm delivery through the order endpoints", async () => {
@@ -101,7 +114,7 @@ test("users: list, create (role capitalised, weak passwords refused locally), de
   const {run, calls} = asRole("admin", {"GET /api/users?pageSize=100":ok({items:[{userId:4, username:"client1", fullName:"Cleo", role:"Client", isActive:true}]}),
     "POST /api/users":ok({userId:9}, 201), "POST /api/users/4/deactivate":ok({})});
   await run(`await api.login("a", "x")`);
-  assert.deepStrictEqual(JSON.parse(await run(`return JSON.stringify((await api.users())[0])`)), {id:4, username:"client1", name:"Cleo", role:"client", active:true});
+  assert.deepStrictEqual(JSON.parse(await run(`return JSON.stringify((await api.users())[0])`)), {id:4, username:"client1", name:"Cleo", role:"client", active:true, createdAt:""});
   assert.match(await run(`try { await api.createUser({username:"new1", fullName:"N", password:"12345678", role:"client"}) } catch (e) { return e.message }`), /letters and numbers/);
   await run(`await api.createUser({username:"new1", fullName:"N", password:"Secret123", role:"client"}); await api.setUserActive(4, false)`);
   assert.strictEqual(calls.find(c => c.key === "POST /api/users").body.role, "Client");

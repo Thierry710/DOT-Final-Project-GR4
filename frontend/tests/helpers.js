@@ -5,13 +5,13 @@ const jwt = (claims, mins = 15) => `${b64({alg:"RS256", typ:"JWT"})}.${b64({exp:
 function load(routes) {
   const calls = [];
   const fetch = async (url, opts = {}) => {
-    const path = url.replace("http://localhost:5000", ""), key = `${opts.method || "GET"} ${path}`;
+    const path = url.replace(/^https?:\/\/[^/]+/, ""), key = `${opts.method || "GET"} ${path}`;
     calls.push({key, opts, body:opts.body ? JSON.parse(opts.body) : undefined});
     const r = routes[key]; const out = typeof r === "function" ? r(calls[calls.length - 1]) : r;
     if (!out) return {ok:false, status:404, text:async () => ""};
     return {ok:out.status < 400, status:out.status, text:async () => out.body === undefined ? "" : JSON.stringify(out.body)};
   };
-  const ctx = vm.createContext({fetch, TextDecoder, TextEncoder, atob, btoa, setTimeout, clearTimeout, Date, Promise, Uint8Array});
+  const ctx = vm.createContext({fetch, TextDecoder, TextEncoder, atob, btoa, setTimeout, clearTimeout, Date, Promise, Uint8Array, URLSearchParams});
   for (const f of ["config", "data", "auth", "api", "rbac"]) vm.runInContext(fs.readFileSync(`${__dirname}/../js/${f}.js`, "utf8"), ctx);
   const run = code => vm.runInContext(`(async()=>{${code}})()`, ctx);
   return {run, calls, ctx};
