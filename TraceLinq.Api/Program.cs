@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -158,6 +159,18 @@ builder.Services.AddCors(options =>
 });
 
 var app = builder.Build();
+
+// Behind our own nginx (TLS terminates there, traffic to this container is plain HTTP on the
+// docker network), so trust its X-Forwarded-* headers; otherwise UseHttpsRedirection below would
+// see every request as http and redirect-loop. The docker network is internal and single-host,
+// so trusting it entirely (rather than naming nginx's container IP) is fine here.
+var forwardedHeaders = new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+};
+forwardedHeaders.KnownIPNetworks.Clear();
+forwardedHeaders.KnownProxies.Clear();
+app.UseForwardedHeaders(forwardedHeaders);
 
 // Development only: create/upgrade the local database and add the sample users.
 // Other environments apply migrations deliberately (see the CI migration script).
