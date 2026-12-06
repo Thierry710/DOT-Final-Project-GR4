@@ -424,6 +424,9 @@ namespace TraceLinq.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<bool>("TwoFactorEnabled")
+                        .HasColumnType("bit");
+
                     b.Property<string>("TwoFactorSecret")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
