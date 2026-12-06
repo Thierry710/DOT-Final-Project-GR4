@@ -1,0 +1,54 @@
+# Coffee Batch Tracker (Dev 3: frontend)
+
+Login, role-based menu, collapsible sidebar and a dashboard per role. It talks to the real TraceLinq API (Dev 2). There is no fake data any more.
+
+## Run it
+1. Run the API locally (Swagger is at `/swagger`; the API doc is `../docs/API.md`).
+2. Set the API address in `js/config.js` (`API_BASE`). The API contract is in `../docs/openapi.json`.
+3. Serve this folder from **`http://localhost:<port>`** (for example VS Code Live Server, but use `localhost`, not `127.0.0.1`). The refresh cookie is `SameSite=Strict`, so the app and the API must be on the same site, and `localhost` and `127.0.0.1` are different sites.
+4. Tell Dev 2 your exact origin (scheme, host, port) so it goes on the API's allowed list.
+5. Tests: `npm test` (Node 20+). They run the real `api.js` and `auth.js` against a fake `fetch`, no server needed.
+
+## Test accounts (password `Pass@123`)
+`admin`, `producer1`, `inspector1`, `warehouse1`, `client1`. Accounts are created by an admin (Users page), including Client accounts. There is no public sign-up.
+
+Try the whole flow: `client1` places an order, `producer1` registers a batch, records processing and sends it in transit, `warehouse1` receives it, `inspector1` starts sorting and grades it, `warehouse1` packs, stores (pick a location) and exports, then `warehouse1` marks it delivered or `client1` confirms arrival on the order page.
+
+## Folder map (separation of concerns)
+| File | One job |
+|---|---|
+| `index.html` | Page shell, loads the scripts |
+| `css/styles.css` | Looks only (colours have a job, explained in comments) |
+| `js/config.js` | The API address (`API_BASE`) |
+| `js/data.js` | Constants: the real batch statuses, roles, units |
+| `js/auth.js` | Access token in memory, refresh through the httpOnly cookie |
+| `js/api.js` | The only place that talks to the server. All endpoint URLs are in one table (`EP`) |
+| `js/rbac.js` | Role menu and the `STEPS` table: who does each batch step, its form and endpoint |
+| `js/ui.js` | Small helpers (escape text, badges, toast) |
+| `js/login.js`, `js/shell.js`, `js/pages.js` | Screens: login, sidebar and routing, role pages |
+| `js/main.js` | Start-up, idle sign-out |
+| `tests/` | Tests for login, refresh, each step call, menu and stage rules |
+| `ci.yml` | Frontend CI/CD pipeline (not active yet: GitHub only runs workflows in the repo-root `.github/workflows/`, and Pages hosting is undecided) |
+| `deploy/security-headers.conf` | Server security headers |
+| `docs/` | Architecture, data flow, security, data protection |
+
+## Requirements checklist
+| Requirement | Status |
+|---|---|
+| Log in | Done against the real API. Accounts are made by an admin (no public sign-up) |
+| Dark mode, collapsible menu, accessibility | Done (unchanged). Lighthouse runs in CI |
+| 2FA | **Not built.** The API has no 2FA endpoint (the spec has no TOTP or email-code calls), so the second login step was removed. Needs a team decision and backend work first |
+| JWT | RS256 access token (15 min) kept in memory. Refresh token is an httpOnly cookie. On page load the app calls `/api/auth/refresh` |
+| Lockout | The server locks after 5 wrong passwords for 15 minutes. The screen shows the server's message |
+| Client orders | Client places an order directly (variety, quantity, unit, date), can cancel it while Open, and confirms delivery. No approval step |
+| Batch flow | Harvested, Processed, InTransit, Received, Sorting, Passed or Failed, Packed, Stored, Exported, Delivered. One form or button per step |
+| RBAC | Menu, page guard and the server. The server is the real check |
+| CI/CD | Tests, Lighthouse, then deploy to GitHub Pages from `main`. **Deployment target not agreed yet, see below** |
+| DPO, architecture, data flow docs | `docs/` (updated) |
+| Use "art", "ARTEX" | Not done: I don't know what these mean. Please tell me |
+
+## Open points (need the team)
+- **Where to host.** The refresh cookie only works when the app and the API share a site (for example `app.example.com` and `api.example.com`). From `github.io` calling another domain, refresh fails silently and every reload logs the user out. The CI job that deploys to GitHub Pages stays as it was until this is decided.
+- **2FA:** the API has none. If it is required, Dev 1/Dev 2 must add it first (TOTP or email).
+- **Sign-up:** dropped for now. Admins create Client accounts.
+- **Not built yet** (the API has them): audit log, change a user's role, public trace page.
