@@ -26,6 +26,7 @@ cascade deletes).
 | `Role` | `UserRole` | Stored as string, max 20 |
 | `IsActive` | `bool` | Default `true`; DB default `1`, `ValueGeneratedNever()` so an explicit `false` is always sent |
 | `TwoFactorSecret` | `string?` | Max 500. Encrypted at rest by the application before being persisted (comment in code; not an EF-level concern) |
+| `TwoFactorEnabled` | `bool` | Default `false`. Set `true` only once the user verifies their first TOTP code — a non-null `TwoFactorSecret` alone means enrolment started, not that 2FA is required at login |
 | `FailedLoginAttempts` | `int` | Default `0` (CLR default, not a DB default) |
 | `LockoutEnd` | `DateTime?` | `datetime` |
 | `CreatedAt` | `DateTime` | `datetime`, DB default `GETDATE()` |

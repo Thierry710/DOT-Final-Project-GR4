@@ -23,6 +23,10 @@ public class User
     [MaxLength(500)]
     public string? TwoFactorSecret { get; set; }
 
+    // Set once the user verifies their first code. A non-null TwoFactorSecret alone means
+    // enrolment started, not that 2FA is required at login.
+    public bool TwoFactorEnabled { get; set; } = false;
+
     public int FailedLoginAttempts { get; set; } = 0;
 
     public DateTime? LockoutEnd { get; set; }
