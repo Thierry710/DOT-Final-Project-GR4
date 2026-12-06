@@ -15,6 +15,15 @@ public interface IUserService
     Task<ServiceResult<UserAdminDto>> ChangeRoleAsync(int adminId, int userId, ChangeRoleRequest request, CancellationToken ct = default);
     Task<ServiceResult<UserAdminDto>> SetActiveAsync(int adminId, int userId, bool active, CancellationToken ct = default);
     Task<PagedResult<AuditLogDto>> ListAuditLogsAsync(int? userId, string? batchId, int page, int pageSize, CancellationToken ct = default);
+
+    /// <summary>
+    /// Sets a new random temporary password for the account and returns it once. Revokes every
+    /// refresh token. Does not clear a lockout - use <see cref="UnlockAsync"/> for that.
+    /// </summary>
+    Task<ServiceResult<string>> ResetPasswordAsync(int adminId, int userId, CancellationToken ct = default);
+
+    /// <summary>Clears a lockout: zeroes the failed-attempt count and removes the lockout end.</summary>
+    Task<ServiceResult<UserAdminDto>> UnlockAsync(int adminId, int userId, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -37,7 +46,7 @@ public partial class UserService : IUserService
         _time = time;
     }
 
-    private DateTime Now => _time.GetLocalNow().DateTime;
+    private DateTime Now => _time.GetUtcNow().DateTime;
 
     public async Task<PagedResult<UserAdminDto>> ListAsync(
         UserRole? role, bool? isActive, int page, int pageSize, CancellationToken ct = default)
@@ -52,10 +61,12 @@ public partial class UserService : IUserService
             query = query.Where(u => u.IsActive == isActive);
 
         var total = await query.CountAsync(ct);
+        var now = Now;
         var items = await query
             .OrderBy(u => u.Username)
             .Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(u => new UserAdminDto(u.UserId, u.Username, u.FullName, u.Role, u.IsActive, u.CreatedAt))
+            .Select(u => new UserAdminDto(u.UserId, u.Username, u.FullName, u.Role, u.IsActive,
+                u.LockoutEnd != null && u.LockoutEnd > now, u.CreatedAt))
             .ToListAsync(ct);
 
         return new PagedResult<UserAdminDto>(items, page, pageSize, total);
@@ -182,6 +193,48 @@ public partial class UserService : IUserService
         return ServiceResult<UserAdminDto>.Ok(ToDto(user));
     }
 
+    public async Task<ServiceResult<string>> ResetPasswordAsync(int adminId, int userId, CancellationToken ct = default)
+    {
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.UserId == userId, ct);
+        if (user is null)
+            return ServiceResult<string>.Fail(ErrorKind.NotFound, "User not found.");
+
+        var temporary = GenerateTemporaryPassword();
+        user.PasswordHash = PasswordHasher.Hash(temporary);
+        _db.AuditLogs.Add(new AuditLog
+        {
+            UserId = adminId,
+            Action = "Password reset by admin: " + user.Username,
+            CreatedAt = Now
+        });
+        await RevokeRefreshTokensAsync(user.UserId, ct);
+        await _db.SaveChangesAsync(ct);
+
+        return ServiceResult<string>.Ok(temporary);
+    }
+
+    public async Task<ServiceResult<UserAdminDto>> UnlockAsync(int adminId, int userId, CancellationToken ct = default)
+    {
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.UserId == userId, ct);
+        if (user is null)
+            return Fail(ErrorKind.NotFound, "User not found.");
+
+        if (user.LockoutEnd is null)
+            return Fail(ErrorKind.Conflict, user.Username + " is not locked out.");
+
+        user.LockoutEnd = null;
+        user.FailedLoginAttempts = 0;
+        _db.AuditLogs.Add(new AuditLog
+        {
+            UserId = adminId,
+            Action = "Lockout cleared by admin: " + user.Username,
+            CreatedAt = Now
+        });
+        await _db.SaveChangesAsync(ct);
+
+        return ServiceResult<UserAdminDto>.Ok(ToDto(user));
+    }
+
     public async Task<PagedResult<AuditLogDto>> ListAuditLogsAsync(
         int? userId, string? batchId, int page, int pageSize, CancellationToken ct = default)
     {
@@ -222,6 +275,20 @@ public partial class UserService : IUserService
         return null;
     }
 
+    // 16 random characters from an unambiguous alphabet (no 0/O, 1/l/I). Always has a letter and a
+    // digit, so it passes CheckPassword without a retry loop.
+    private static string GenerateTemporaryPassword()
+    {
+        const string letters = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz";
+        const string digits = "23456789";
+        const string all = letters + digits;
+        var bytes = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16);
+        var chars = bytes.Select(b => all[b % all.Length]).ToArray();
+        chars[0] = letters[bytes[0] % letters.Length];
+        chars[1] = digits[bytes[1] % digits.Length];
+        return new string(chars);
+    }
+
     private async Task RevokeRefreshTokensAsync(int userId, CancellationToken ct)
     {
         var live = await _db.RefreshTokens
@@ -231,7 +298,8 @@ public partial class UserService : IUserService
             token.RevokedAt = Now;
     }
 
-    private static UserAdminDto ToDto(User u) => new(u.UserId, u.Username, u.FullName, u.Role, u.IsActive, u.CreatedAt);
+    private UserAdminDto ToDto(User u) => new(u.UserId, u.Username, u.FullName, u.Role, u.IsActive,
+        u.LockoutEnd != null && u.LockoutEnd > Now, u.CreatedAt);
 
     private static ServiceResult<UserAdminDto> Fail(ErrorKind kind, string error, string? field = null) =>
         ServiceResult<UserAdminDto>.Fail(kind, error, field);

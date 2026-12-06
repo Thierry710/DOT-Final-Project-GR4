@@ -29,6 +29,12 @@ public class Batch
 
     public DateTime CreatedAt { get; set; }
 
+    // Lets EF detect two concurrent requests both moving this batch's status forward: the
+    // second SaveChanges sees a stale RowVersion and throws DbUpdateConcurrencyException
+    // instead of silently overwriting the first request's change.
+    [Timestamp]
+    public byte[] RowVersion { get; set; } = null!;
+
     public User Producer { get; set; } = null!;
     public Order Order { get; set; } = null!;
     public QualityCheck? QualityCheck { get; set; }

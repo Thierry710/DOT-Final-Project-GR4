@@ -65,7 +65,7 @@ public class BatchService : IBatchService
         _logger = logger;
     }
 
-    private DateTime Now => _time.GetLocalNow().DateTime;
+    private DateTime Now => _time.GetUtcNow().DateTime;
     private DateOnly Today => DateOnly.FromDateTime(Now);
 
     // ---------- Register ----------
@@ -119,6 +119,13 @@ public class BatchService : IBatchService
                 CreatedAt = Now
             });
             AddStageEvent(batchId, BatchStatus.Harvested, producerId);
+            _db.AuditLogs.Add(new AuditLog
+            {
+                UserId = producerId,
+                Action = "Batch " + batchId + " registered for order " + request.OrderId.Value,
+                BatchId = batchId,
+                CreatedAt = Now
+            });
 
             try
             {
@@ -183,11 +190,8 @@ public class BatchService : IBatchService
         return await _db.Batches.AsNoTracking()
             .Where(b => b.BatchId == id)
             .Select(b => new PublicTraceDto(
-                b.BatchId, b.Variety, b.Quantity, b.Unit, b.OriginLocation, b.HarvestDate,
+                b.BatchId,
                 b.Status,
-                b.QualityCheck != null ? b.QualityCheck.Result : null,
-                b.QualityCheck != null ? b.QualityCheck.CheckedAt : null,
-                b.WarehouseStorage != null ? b.WarehouseStorage.Location : null,
                 b.StageEvents
                     .OrderBy(e => e.OccurredAt).ThenBy(e => e.StageEventId)
                     .Select(e => new PublicStageDto(e.Status, e.OccurredAt))
@@ -402,6 +406,12 @@ public class BatchService : IBatchService
         try
         {
             await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Another request moved this exact batch first; RowVersion caught the race.
+            _db.ChangeTracker.Clear();
+            return Fail(ErrorKind.Conflict, "Batch " + batchId + " was changed by another request. Reload and try again.");
         }
         catch (DbUpdateException)
         {

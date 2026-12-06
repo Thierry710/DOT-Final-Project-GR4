@@ -645,7 +645,7 @@ public class BatchServiceTests
     }
 
     [Fact]
-    public async Task Trace_returns_the_public_history_without_staff_names_or_remarks()
+    public async Task Trace_returns_only_the_stage_and_timeline_nothing_operational()
     {
         var id = await SortingAsync();
         Ok(await _service.InspectAsync(id, _inspector.UserId,
@@ -655,11 +655,11 @@ public class BatchServiceTests
 
         Assert.NotNull(trace);
         Assert.Equal(BatchStatus.Failed, trace!.Status);
-        Assert.Equal(QualityResult.Failed, trace.QualityResult);
         Assert.Equal(6, trace.Timeline.Count);
         Assert.Equal(BatchStatus.Failed, trace.Timeline.Last().Status);
 
-        // Nothing in the public shape can carry a person's name or the inspector's remarks.
+        // Nothing in the public shape can carry a person's name, the inspector's remarks, or any
+        // other operational detail (quantity, origin, harvest date, quality result, storage).
         var json = System.Text.Json.JsonSerializer.Serialize(trace);
         Assert.DoesNotContain("Pat Producer", json);
         Assert.DoesNotContain("Ines Inspector", json);
@@ -670,9 +670,10 @@ public class BatchServiceTests
     }
 
     [Fact]
-    public async Task Trace_shows_the_storage_location_once_stored()
+    public async Task Trace_does_not_expose_the_storage_location()
     {
         var id = await StoredAsync();
-        Assert.Equal("Cold Room A", (await _service.TraceAsync(id))!.StorageLocation);
+        var json = System.Text.Json.JsonSerializer.Serialize(await _service.TraceAsync(id));
+        Assert.DoesNotContain("Cold Room A", json);
     }
 }

@@ -31,6 +31,7 @@ public class OrdersController : ControllerBase
     /// <param name="pageSize">Items per page, 1 to 100.</param>
     /// <param name="ct">Cancels the request.</param>
     [HttpGet]
+    [Authorize(Policy = "OrdersReaders")]
     [ProducesResponseType(typeof(PagedResult<OrderSummaryDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<PagedResult<OrderSummaryDto>>> List(
         [FromQuery] OrderStatus? status, [FromQuery] int page = 1, [FromQuery] int pageSize = 20,
@@ -40,6 +41,7 @@ public class OrdersController : ControllerBase
     /// <summary>Gets one order with the progress and timeline of each of its batches.</summary>
     /// <response code="404">No such order, or it belongs to another client.</response>
     [HttpGet("{id:int}")]
+    [Authorize(Policy = "OrdersReaders")]
     [ProducesResponseType(typeof(OrderDetailDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<OrderDetailDto>> Get(int id, CancellationToken ct) =>
         this.ToActionResult(await _orders.GetAsync(id, User.UserId(), User.Role(), ct));
@@ -56,8 +58,11 @@ public class OrdersController : ControllerBase
         return CreatedAtAction(nameof(Get), new { id = result.Value!.OrderId }, result.Value);
     }
 
-    /// <summary>Cancels an order that has no batches yet. The client who owns it, or an admin.</summary>
-    /// <response code="409">The order is not Open.</response>
+    /// <summary>
+    /// Cancels an order that has no batches yet, or one where every batch has failed. The client
+    /// who owns it, or an admin.
+    /// </summary>
+    /// <response code="409">The order is not Open, and is not Fulfilling with every batch Failed.</response>
     [HttpPost("{id:int}/cancel")]
     [Authorize(Policy = "ClientOrAdmin")]
     [ProducesResponseType(typeof(OrderDetailDto), StatusCodes.Status200OK)]
