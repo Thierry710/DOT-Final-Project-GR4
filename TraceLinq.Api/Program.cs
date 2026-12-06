@@ -141,6 +141,8 @@ builder.Services.AddAuthorization(o =>
     o.AddPolicy("Staff", p => p.RequireRole("Admin", "Producer", "Inspector", "Warehouse"));
     o.AddPolicy("ClientOnly", p => p.RequireRole("Client"));
     o.AddPolicy("ClientOrAdmin", p => p.RequireRole("Client", "Admin"));
+    // Producers need open orders to register batches against; Inspectors and Warehouse staff have no use for orders.
+    o.AddPolicy("OrdersReaders", p => p.RequireRole("Client", "Producer", "Admin"));
 });
 
 // Allowed browser origins come from config (Cors:AllowedOrigins). No origins configured

@@ -141,19 +141,13 @@ public record BatchDetailDto(
 public record PublicStageDto(BatchStatus Status, DateTime OccurredAt);
 
 /// <summary>
-/// What anyone who scans the QR code may see. Deliberately has no staff names, remarks, notes or user ids.
+/// What anyone who scans the QR code may see: the stage and timeline only. Deliberately has no
+/// quantity, origin, harvest date, quality result or storage location - those are operational
+/// details, not something a public, unauthenticated lookup should expose.
 /// </summary>
 public record PublicTraceDto(
     string BatchId,
-    CoffeeVariety Variety,
-    decimal Quantity,
-    string Unit,
-    string OriginLocation,
-    DateOnly HarvestDate,
     BatchStatus Status,
-    QualityResult? QualityResult,
-    DateTime? CheckedAt,
-    string? StorageLocation,
     IReadOnlyList<PublicStageDto> Timeline);
 
 /// <summary>A storage location a batch can be stored in.</summary>
