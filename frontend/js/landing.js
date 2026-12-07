@@ -101,11 +101,8 @@ function showLanding(focus) {
       <div class="ci">${icon("phone")}<div><strong>Phone</strong><br>${esc(CONTACT.phone)}</div></div><div class="ci">${icon("pin")}<div><strong>Location</strong><br>${esc(CONTACT.place)}</div></div></div>
     <p style="margin-top:1.8rem"><button class="btn" data-login>Ready? Sign in <span class="arr">${icon("arrow")}</span></button></p></div></section>
   </main>
-  <footer class="lfoot"><div class="wrap"><div class="brandstrip">
+  <footer class="lfoot"><div class="wrap">
     <div>${logo()}</div>
-    <div><div class="cap">Colour palette</div><div class="swatches">${[["#2b1f1a", "#2B1F1A"], ["#7a4a2f", "#7A4A2F"], ["#ede7de", "#EDE7DE"]].map(c => `<div><div class="sw" style="background:${c[0]}"></div><div class="swl">${c[1]}</div></div>`).join("")}</div></div>
-    <div><div class="cap">Typography</div><div class="aa">Aa</div><div class="swl"><b>POPPINS</b><br>Clean | Modern | Friendly</div></div>
-    <div><div class="cap">Brand mark</div>${brandRing()}</div></div>
     <p style="text-align:center;margin:0">© ${new Date().getFullYear()} ${esc(BRAND)}. Your data is used only to run your orders. See the data protection notes in the project docs.</p></div></footer>`;
 
   document.querySelectorAll("[data-login]").forEach(b => b.onclick = () => showLogin());

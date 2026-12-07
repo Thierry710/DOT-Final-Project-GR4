@@ -13,12 +13,14 @@ The web frontend lives in `frontend/` (see `frontend/README.md`).
 4. `dotnet run --project TraceLinq.Api --launch-profile http` - in Development the database is created and migrated automatically and sample data is added. Swagger UI is at `http://localhost:5295/swagger`.
 
 ## Sample logins (password for all: Pass@123, Development only)
-admin (Admin), producer1 (Producer), inspector1 (Inspector), warehouse1 (Warehouse), client1 (Client)
+admin (Admin), producer1 (Producer), inspector1 (Inspector), warehouse1 (Warehouse), client1 (Client). None of these require a password change or have 2FA on — see `docs/USER-GUIDE.md` for how that works for real accounts.
 
 ## Auth
-- `POST /api/auth/login` returns an RS256 JWT access token (15 minutes). Send it as `Authorization: Bearer <token>`. Claims: `sub` (user id) and `role`.
+- `POST /api/auth/login` returns an RS256 JWT access token (15 minutes). Send it as `Authorization: Bearer <token>`. Claims: `sub` (user id), `role`, and `pwd_change` (`"1"` only when the account must change its password before anything else). If the account has two-factor on, this returns a `mfaToken` ticket instead of real tokens — redeem it with `POST /api/auth/login/2fa` and the 6-digit code.
 - Login also sets a **refresh token** in an `httpOnly`, `SameSite=Strict` cookie (`refresh_token`, path `/api/auth`, 7 days). `POST /api/auth/refresh` swaps it for a new access token and a new cookie; each refresh token works once. Presenting an already-used one is treated as theft and ends every session of that account. `POST /api/auth/logout` revokes it. A browser frontend on another origin must send requests with credentials, and its origin must be in `Cors:AllowedOrigins`.
-- **Lockout:** 5 wrong passwords in a row lock the account for 15 minutes (a locked account refuses even the right password, with the same 401).
+- **Lockout:** 5 wrong passwords in a row lock the account for 15 minutes (a locked account refuses even the right password, with the same 401). An admin can lift it early with `POST /api/users/{id}/unlock`.
+- **Forced password change:** an account created by an admin, or whose password an admin reset, must change its password (`POST /api/auth/change-password`) before using anything else — every other endpoint returns 403 until it does. See `docs/USER-GUIDE.md`.
+- **Two-factor authentication:** each user turns it on/off for themselves (`POST /api/auth/2fa/setup`, `/enable`, `/disable`) — not something an admin does to another account yet. Full walkthrough in `docs/USER-GUIDE.md`.
 - **Every request** re-checks that the account still exists, is active and still has the role in the token. Deactivating an account or changing its role takes effect on the next request, not when the token expires.
 
 The signing key comes from `Jwt:PrivateKeyPem` (user-secrets or the `Jwt__PrivateKeyPem` environment variable, never a committed file). In Development a temporary key is generated at startup, so tokens stop working after a restart. Outside Development the API will not start without a key.
@@ -33,10 +35,13 @@ Full details and example bodies are in Swagger (`/swagger`). Staff means Admin, 
 
 | Method and path | Who | What |
 |---|---|---|
-| `POST /api/auth/login` | anyone (rate limited) | Get an access token and refresh cookie |
+| `POST /api/auth/login` | anyone (rate limited) | Get an access token and refresh cookie, or a 2FA ticket |
+| `POST /api/auth/login/2fa` | anyone with a ticket (rate limited) | Redeem the ticket + code for real tokens |
 | `POST /api/auth/refresh` | refresh cookie (rate limited) | New access token, new cookie |
 | `POST /api/auth/logout` | anyone | Revoke the refresh token |
 | `GET /api/auth/me` | signed in | Current user |
+| `POST /api/auth/change-password` | signed in | Change password; clears the forced-change flag |
+| `POST /api/auth/2fa/setup`, `/enable`, `/disable` | signed in | Turn two-factor on or off for your own account |
 | `GET /api/batches` | staff | List batches, paged (`page`, `pageSize` max 100, `status`). Producers only see their own |
 | `GET /api/batches/{id}` | staff | One batch with processing, inspection, storage and timeline (a producer gets 404 for someone else's) |
 | `POST /api/batches` | Producer | Register a batch against an existing order (`orderId` required) |
@@ -59,6 +64,8 @@ Full details and example bodies are in Swagger (`/swagger`). Staff means Admin, 
 | `POST /api/users` | Admin | Create an account, including Client accounts |
 | `PUT /api/users/{id}/role` | Admin | Change a role (not your own) |
 | `POST /api/users/{id}/deactivate`, `/activate` | Admin | Switch an account off or on (not your own) |
+| `POST /api/users/{id}/reset-password` | Admin | New random temporary password, returned once; forces a password change on next login |
+| `POST /api/users/{id}/unlock` | Admin | Clear a lockout |
 | `GET /api/audit-logs` | Admin | Security and admin trail (`userId`, `batchId`, paged) |
 | `GET /api/trace/{batchId}` | anyone (rate limited) | Public QR lookup: stages and times only, no staff names, remarks or notes |
 
@@ -82,5 +89,5 @@ Edit the models in `TraceLinq.Data`, then:
 `dotnet ef migrations add <Name> --project TraceLinq.Data --startup-project TraceLinq.Api`
 Migrations are applied automatically in Development only. Tell the group before renaming tables or columns.
 
-## CI
-`.github/workflows/ci.yml` builds, tests, checks formatting, scans for vulnerable packages and generates the migration script on every pull request.
+## CI/CD
+`.github/workflows/ci.yml` builds, tests, checks formatting, scans for vulnerable packages and generates the migration script on every pull request and on every push to `dev` or `main`. A push to `main` additionally deploys: it SSHes into the VPS and rebuilds the `deploy/vps` Docker Compose stack from the new code.
