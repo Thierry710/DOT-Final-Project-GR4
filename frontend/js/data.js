@@ -19,7 +19,7 @@ const MOISTURE = {min:9.0, max:12.5};
 const day = n => { const d = new Date(Date.now() - n * 864e5), p = x => String(x).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 
 // Name and contact details shown on the introduction page. Change them here.
-const BRAND = "Nova Coffee";
+const BRAND = "TraceLinq";
 const PRODUCT = "Batch Tracker";
 const CONTACT = {email:"hello@coffeetracker.coffee", phone:"+250 780740037", place:"Kigali, Rwanda"};
 

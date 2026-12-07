@@ -1,5 +1,5 @@
 /* ===========================================================================================
-   NOVA COFFEE - Batch Tracker. Looks only (no logic). Written to match the brand sheet:
+   TraceLinq - Batch Tracker. Looks only (no logic). Written to match the brand sheet:
    espresso #2B1F1A, caramel #7A4A2F, cream #EDE7DE, Poppins type, soft rounded cards.
 
    COLOURS - each one has a job (explain these to your teacher):
@@ -80,7 +80,7 @@ input[aria-invalid=true]{border-color:var(--bad)}
 .note{color:var(--accent);background:var(--accent-soft);padding:.65rem .9rem;border-radius:10px;font-size:.88rem}
 .pw-meter{height:5px;border-radius:9px;background:var(--line);margin-top:.5rem;overflow:hidden}.pw-meter i{display:block;height:100%;width:var(--w,0);background:var(--c,var(--bad));transition:width .25s,background .25s}
 
-/* ---------- logo (bean + NOVA / COFFEE, from the brand sheet) ---------- */
+/* ---------- logo (bean + TRACE / LINQ, from the brand sheet) ---------- */
 .logo{display:inline-flex;flex-direction:column;align-items:center;gap:.15rem;color:inherit;line-height:1}
 .logo .bean{width:1.5rem;height:2.1rem}
 .logo-word{display:flex;flex-direction:column;align-items:center;gap:.2rem}
@@ -254,7 +254,7 @@ table.tbl{width:100%;border-collapse:collapse}
 }
 
 /* ===========================================================================================
-   LOGGED-IN APP - flattened to the Nova Coffee brand sheet (espresso / caramel / cream,
+   LOGGED-IN APP - flattened to the TraceLinq brand sheet (espresso / caramel / cream,
    square-ish corners, hairlines instead of shadows). Everything below is scoped to .shell
    so the landing and login pages (which never render inside .shell) are untouched.
    =========================================================================================== */

@@ -5,7 +5,7 @@ const brandRing = (cls = "") => `<svg class="ring-mark ${cls}" viewBox="0 0 140 
   <g transform="translate(58 50) scale(.6)">${beanMark().replace(/<\/?svg[^>]*>/g, "")}</g></svg>`;
 
 // The picture on the right of the first screen: a kraft bag, a cup, loose beans and a branch, drawn as SVG (no image files to load).
-const heroScene = () => `<svg class="scene" viewBox="0 0 640 560" role="img" aria-label="A bag of Nova Coffee next to a paper cup">
+const heroScene = () => `<svg class="scene" viewBox="0 0 640 560" role="img" aria-label="A bag of TraceLinq coffee next to a paper cup">
   <defs>
     <linearGradient id="kraft" x1="0" x2="1"><stop offset="0" stop-color="#d8b88a"/><stop offset=".55" stop-color="#cfa974"/><stop offset="1" stop-color="#bf935d"/></linearGradient>
     <linearGradient id="kraftSide" x1="0" x2="1"><stop offset="0" stop-color="#9c7142"/><stop offset="1" stop-color="#7d5630"/></linearGradient>
@@ -24,8 +24,8 @@ const heroScene = () => `<svg class="scene" viewBox="0 0 640 560" role="img" ari
     ${[0, 1, 2, 3, 4].map(i => `<path d="M168 ${128 + i * 5}h180" stroke="#a9804c" stroke-width="1" opacity=".55"/>`).join("")}
     <g opacity=".55" fill="#6a4426">${[[372, 230, 24, 44, 12], [376, 320, 26, 48, -16], [370, 400, 22, 40, 10]].map(([x, y, rx, ry, r]) => `<ellipse cx="${x}" cy="${y}" rx="${rx / 2.2}" ry="${ry / 1.5}" transform="rotate(${r} ${x} ${y})"/>`).join("")}</g>
     <g transform="translate(236 178)"><g transform="translate(14 0)">${beanMark().replace(/<svg[^>]*>/, '<svg width="36" height="50" viewBox="0 0 40 56">')}</g>
-      <text x="32" y="86" text-anchor="middle" font-size="22" font-weight="600" letter-spacing="9" fill="#2b1f1a">NOVA</text>
-      <text x="32" y="104" text-anchor="middle" font-size="8" letter-spacing="5" fill="#2b1f1a">COFFEE</text></g>
+      <text x="32" y="86" text-anchor="middle" font-size="18" font-weight="600" letter-spacing="4" fill="#2b1f1a">TRACE</text>
+      <text x="32" y="104" text-anchor="middle" font-size="8" letter-spacing="5" fill="#2b1f1a">LINQ</text></g>
     <rect x="190" y="328" width="136" height="92" rx="7" fill="#fbf7f0"/>
     <text x="202" y="352" font-size="11.5" font-weight="700" fill="#2b1f1a">MEDIUM ROAST</text><path d="M202 359h112" stroke="#d9cfc0"/>
     <text x="202" y="374" font-size="7.5" font-weight="500" fill="#2b1f1a">SMOOTH &amp; BALANCED</text><text x="202" y="386" font-size="6.5" fill="#7a6a5e">Milk Chocolate | Caramel | Nuts</text>
@@ -34,7 +34,7 @@ const heroScene = () => `<svg class="scene" viewBox="0 0 640 560" role="img" ari
     <path d="M424 300h120l-14 164h-92z" fill="url(#cup)"/><path d="M428 336h112l-2 22H430z" fill="#2b1f1a" opacity=".05"/>
     <rect x="416" y="276" width="136" height="30" rx="7" fill="#2b1f1a"/><rect x="426" y="262" width="116" height="18" rx="6" fill="#3a2a22"/><rect x="432" y="258" width="104" height="6" rx="3" fill="#1d1511"/>
     <g transform="translate(458 328)">${beanMark().replace(/<svg[^>]*>/, '<svg width="26" height="36" viewBox="0 0 40 56">')}
-      <text x="26" y="62" text-anchor="middle" font-size="15" font-weight="600" letter-spacing="6" fill="#2b1f1a">NOVA</text><text x="26" y="75" text-anchor="middle" font-size="6" letter-spacing="3.5" fill="#2b1f1a">COFFEE</text>
+      <text x="26" y="62" text-anchor="middle" font-size="11" font-weight="600" letter-spacing="2" fill="#2b1f1a">TRACE</text><text x="26" y="75" text-anchor="middle" font-size="6" letter-spacing="3.5" fill="#2b1f1a">LINQ</text>
       <text x="26" y="100" text-anchor="middle" font-size="5.6" letter-spacing="1" fill="#6c5b50">GOOD COFFEE.</text><text x="26" y="108" text-anchor="middle" font-size="5.6" letter-spacing="1" fill="#6c5b50">PURE MOMENTS.</text></g>
   </g>
   ${[[446, 492, 24], [470, 500, -30], [494, 490, 50], [520, 500, 10], [160, 500, 15], [190, 494, -40], [140, 488, 60]].map(([x, y, r], i) => `<g class="float ${i % 2 ? "b" : ""}" style="transform-origin:${x}px ${y}px"><ellipse cx="${x}" cy="${y}" rx="9" ry="6.2" fill="#3b2a21" transform="rotate(${r} ${x} ${y})"/><path d="M${x - 8} ${y}q8 -4 16 0" stroke="#8a6a52" stroke-width="1.2" fill="none" transform="rotate(${r} ${x} ${y})"/></g>`).join("")}

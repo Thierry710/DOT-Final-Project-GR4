@@ -2,7 +2,9 @@
    Written from the TraceLinq OpenAPI spec (docs/openapi.json). The server checks the token and the role on every request. */
 
 const EP = {
-  login:"/api/auth/login", refresh:"/api/auth/refresh", logout:"/api/auth/logout",
+  login:"/api/auth/login", loginTwoFactor:"/api/auth/login/2fa", refresh:"/api/auth/refresh", logout:"/api/auth/logout",
+  changePassword:"/api/auth/change-password",
+  setupTwoFactor:"/api/auth/2fa/setup", enableTwoFactor:"/api/auth/2fa/enable", disableTwoFactor:"/api/auth/2fa/disable",
   orders:"/api/orders?pageSize=100", orderBase:"/api/orders",
   batches:"/api/batches?pageSize=100", batchBase:"/api/batches",
   locations:"/api/locations",
@@ -86,12 +88,31 @@ async function listAll(path) {
 }
 
 const api = {
-  /* --- sign in (the API has no 2FA endpoint yet) --- */
+  /* --- sign in, with an optional second factor --- */
   async login(username, password) {
     const r = await http("POST", EP.login, {username:username.trim(), password}, {auth:"none"});
-    setSession(r, {username:username.trim()}); return session.user;
+    if (r.requiresTwoFactor) return {requiresTwoFactor:true, mfaToken:r.mfaToken};
+    setSession(r, {username:username.trim()}); return {requiresTwoFactor:false, user:session.user};
+  },
+  async loginTwoFactor(mfaToken, code) {
+    const r = await http("POST", EP.loginTwoFactor, {mfaToken, code}, {auth:"none"});
+    setSession(r); return session.user;
   },
   async logout() { try { await http("POST", EP.logout, undefined, {auth:"optional"}); } finally { session = null; } },
+  async changePassword(currentPassword, newPassword) {
+    if (!newPassword || newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) throw new ApiError("New password must be at least 8 characters and contain letters and numbers.", 400);
+    await http("POST", EP.changePassword, {currentPassword, newPassword});
+    if (session) session.user.mustChangePassword = false;
+  },
+  setupTwoFactor: () => http("POST", EP.setupTwoFactor),
+  async enableTwoFactor(code) {
+    await http("POST", EP.enableTwoFactor, {code});
+    if (session) session.user.twoFactorEnabled = true;
+  },
+  async disableTwoFactor(password) {
+    await http("POST", EP.disableTwoFactor, {password});
+    if (session) session.user.twoFactorEnabled = false;
+  },
 
   /* --- orders: the client places them directly --- */
   async orders() { return (await listAll(EP.orders)).map(toOrder); },

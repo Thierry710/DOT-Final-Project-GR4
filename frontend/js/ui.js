@@ -52,9 +52,9 @@ const ICONS = {
 };
 const icon = (name, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICONS[name] || ""}</svg>`;
 
-/* ---- the Nova mark: a coffee bean (left half espresso, right half caramel), as in the brand sheet ---- */
+/* ---- the TraceLinq mark: a coffee bean (left half espresso, right half caramel), as in the brand sheet ---- */
 const beanMark = (cls = "") => `<svg class="bean ${cls}" viewBox="0 0 40 56" aria-hidden="true" focusable="false"><ellipse cx="20" cy="28" rx="16" ry="24" fill="#8a5330"/><path d="M21.5 4.3C8 16 31 24 19.5 34.5S27 46 19.5 51.7A16 24 0 0 1 21.5 4.3z" fill="#2b1f1a"/><path d="M21.5 4.3C8 16 31 24 19.5 34.5S27 46 19.5 51.7" fill="none" stroke="#efe5d8" stroke-width="1.2" stroke-linecap="round" opacity=".75"/></svg>`;
-const logo = (cls = "") => `<span class="logo ${cls}">${beanMark()}<span class="logo-word"><b>NOVA</b><i>COFFEE</i></span></span>`;
+const logo = (cls = "") => `<span class="logo ${cls}">${beanMark()}<span class="logo-word"><b>TRACE</b><i>LINQ</i></span></span>`;
 
 /* ---- dates: the server sends yyyy-mm-dd (and a time); show them the way people read them ---- */
 const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
