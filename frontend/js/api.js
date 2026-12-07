@@ -17,7 +17,9 @@ const EP = {
   step: (id, action) => `/api/batches/${encodeURIComponent(id)}/${action}`,
   trace: id => `/api/trace/${encodeURIComponent(id)}`,
   userActive: (id, on) => `/api/users/${encodeURIComponent(id)}/${on ? "activate" : "deactivate"}`,
-  userRole: id => `/api/users/${encodeURIComponent(id)}/role`
+  userRole: id => `/api/users/${encodeURIComponent(id)}/role`,
+  userResetPassword: id => `/api/users/${encodeURIComponent(id)}/reset-password`,
+  userUnlock: id => `/api/users/${encodeURIComponent(id)}/unlock`
 };
 
 class ApiError extends Error { constructor(message, status) { super(message); this.status = status; } }
@@ -43,7 +45,7 @@ async function http(method, path, body, {auth = "required", retry = true} = {}) 
   try { res = await fetch(API_BASE + path, {method, headers, credentials:"include", body:body === undefined ? undefined : JSON.stringify(body)}); }
   catch (e) { throw new ApiError("Can’t reach the server. Check that the API is running, that API_BASE in js/config.js is right, and that this page’s address is allowed by the API (CORS).", 0); }
   if (res.status === 401 && auth === "required" && retry) {   // token rejected: refresh once and try again
-    try { await refreshSession(); } catch (e) { session = null; throw new ApiError("Your session ended. Please log in again.", 401); }
+    try { await refreshSession(); } catch (e) { endSession(); throw new ApiError("Your session ended. Please log in again.", 401); }
     return http(method, path, body, {auth, retry:false});
   }
   const text = await res.text();
@@ -54,9 +56,22 @@ async function http(method, path, body, {auth = "required", retry = true} = {}) 
 
 /* ---- Server JSON -> the shapes the pages use ---- */
 const asList = r => Array.isArray(r) ? r : (r && r.items) || [];
-const dateOnly = v => String(v || "").slice(0, 10);
-// The server sends times without a time zone (its own local time). "2026-12-06T19:19:25.3" -> "2026-12-06 19:19"
-const timeOf = v => /T(\d\d:\d\d)/.test(String(v || "")) ? String(v).match(/T(\d\d:\d\d)/)[1] : "";
+// Timestamps (createdAt, occurredAt, storedAt ...) arrive in UTC with a Z, e.g. "2026-12-06T17:19:25.3Z". They are shown in the
+// viewer’s own time zone. Plain dates ("2026-12-06", harvestDate, requestedDate) have no time and are never shifted.
+const isStamp = v => /T\d\d:\d\d.*(Z|[+-]\d\d:\d\d)$/.test(v);
+const pad2 = n => String(n).padStart(2, "0");
+const dateOnly = v => {
+  const s = String(v || "");
+  if (isStamp(s)) { const d = new Date(s); if (!isNaN(d)) return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; }
+  return s.slice(0, 10);
+};
+// "2026-12-06T17:19:25.3Z" -> "19:19" in a UTC+2 browser. Empty for a plain date.
+const timeOf = v => {
+  const s = String(v || "");
+  if (!isStamp(s)) return "";
+  const d = new Date(s);
+  return isNaN(d) ? "" : `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
 const toEvents = list => (list || []).map(h => ({stage:h.status, at:dateOnly(h.occurredAt), time:timeOf(h.occurredAt)}));
 const toOrder = o => ({id:String(o.orderId), variety:o.variety, quantity:o.quantity, unit:o.unit || "kg", requestedDate:dateOnly(o.requestedDate),
   status:o.status, batchCount:o.batchCount ?? (o.batches ? o.batches.length : 0), client:o.clientName || "", clientId:o.clientId,
@@ -72,7 +87,7 @@ const toBatchDetail = b => ({...toBatch(b),
 // The public QR lookup. The server also sends the storage location; it is deliberately NOT carried into the page.
 const toTrace = t => ({id:t.batchId, variety:t.variety, weight:t.quantity, unit:t.unit || "kg", origin:t.originLocation || "", harvestDate:dateOnly(t.harvestDate),
   stage:t.status, quality:t.qualityResult || "", checkedAt:dateOnly(t.checkedAt), history:toEvents(t.timeline)});
-const toUser = u => ({id:u.userId, username:u.username, name:u.fullName || "", role:String(u.role || "").toLowerCase(), active:u.isActive !== false, createdAt:dateOnly(u.createdAt)});
+const toUser = u => ({id:u.userId, username:u.username, name:u.fullName || "", role:String(u.role || "").toLowerCase(), active:u.isActive !== false, locked:!!u.isLocked, createdAt:dateOnly(u.createdAt)});
 
 // The API pages its lists (at most 100 per page). Read every page so nothing is silently cut off.
 async function listAll(path) {
@@ -98,11 +113,14 @@ const api = {
     const r = await http("POST", EP.loginTwoFactor, {mfaToken, code}, {auth:"none"});
     setSession(r); return session.user;
   },
-  async logout() { try { await http("POST", EP.logout, undefined, {auth:"optional"}); } finally { session = null; } },
+  async logout() { try { await http("POST", EP.logout, undefined, {auth:"optional"}); } finally { endSession(); } },
   async changePassword(currentPassword, newPassword) {
     if (!newPassword || newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) throw new ApiError("New password must be at least 8 characters and contain letters and numbers.", 400);
-    await http("POST", EP.changePassword, {currentPassword, newPassword});
-    if (session) session.user.mustChangePassword = false;
+    const r = await http("POST", EP.changePassword, {currentPassword, newPassword});
+    // The old access token still carries the old pwd_change claim even though the server
+    // already cleared the flag - adopt the fresh one the server just issued instead of
+    // keeping the stale one around until it expires.
+    setSession(r);
   },
   setupTwoFactor: () => http("POST", EP.setupTwoFactor),
   async enableTwoFactor(code) {
@@ -159,6 +177,8 @@ const api = {
     return http("POST", EP.userBase, {username, fullName, password, role:roleName(role)});
   },
   setUserActive: (id, on) => http("POST", EP.userActive(id, on)),
+  resetPassword: id => http("POST", EP.userResetPassword(id)),
+  unlockUser: id => http("POST", EP.userUnlock(id)),
   changeRole(id, role) {
     if (!ROLES.includes(role)) throw new ApiError("Please choose a role.", 400);
     return http("PUT", EP.userRole(id), {role:roleName(role)});

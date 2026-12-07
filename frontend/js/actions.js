@@ -74,6 +74,22 @@ async function openChangeRole(id, name, role) {
   if (ok) { toast(`${name}’s role was updated`); route(); }
 }
 
+async function openResetPassword(id, name) {
+  if (!await confirmBox({title:`Reset ${name}’s password?`, text:"A new temporary password is generated. They must change it on their next sign-in.", ok:"Reset password"})) return;
+  let res;
+  try { res = await api.resetPassword(id); } catch (err) { toast(err.message, true); return; }
+  await dialog({title:"Temporary password", body:`<p class="modal-text">Copy this now and hand it to <b>${esc(name)}</b> directly. It will not be shown again.</p>
+    <div class="input-wrap"><input id="tp" type="text" readonly value="${esc(res.temporaryPassword)}"><button type="button" class="btn icon ghost sm" id="tpcopy" aria-label="Copy">${icon("copy")}</button></div>`,
+    actions:`<button type="button" class="btn" data-close>Done</button>`,
+    onMount: d => { d.querySelector("#tpcopy").onclick = async () => { try { await navigator.clipboard.writeText(res.temporaryPassword); toast("Copied"); } catch (err) { toast("Could not copy. Select the text and copy it by hand.", true); } }; }});
+  route();
+}
+
+async function openUnlock(id, name) {
+  if (!await confirmBox({title:`Unlock ${name}’s account?`, text:"They can sign in again right away.", ok:"Unlock"})) return;
+  if (await busy(null, () => api.unlockUser(id))) { toast("Account unlocked"); route(); }
+}
+
 /* ---- one click handler for the whole app ---- */
 document.addEventListener("click", async e => {
   const t = e.target.closest("button, a"); if (!t) return;
@@ -85,6 +101,8 @@ document.addEventListener("click", async e => {
   if (d.label) return openLabel(d.label);
   if (t.matches("[data-new-user]")) return openNewUser();
   if (d.roleChange) return openChangeRole(d.roleChange, d.name, d.role);
+  if (d.resetPassword) return openResetPassword(d.resetPassword, d.name);
+  if (d.unlock) return openUnlock(d.unlock, d.name);
   if (d.copy) { try { await navigator.clipboard.writeText(d.copy); toast("Link copied"); } catch (err) { toast("Could not copy. Select the link and copy it by hand.", true); } return; }
   if (d.chip !== undefined && current && current.state) { current.state.chip = d.chip; t.parentElement.querySelectorAll(".chip").forEach(c => { c.classList.toggle("on", c === t); c.setAttribute("aria-pressed", c === t); }); return current.update(); }
   if (d.page && current && current.page) return current.page(Number(d.page));

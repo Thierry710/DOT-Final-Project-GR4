@@ -1,10 +1,14 @@
 /* ===== 7. SHELL: collapsible sidebar, top bar and routing ===== */
 let current = null;      // the page on screen: {update()} lets filters redraw only the list
 let routeSeq = 0;        // so a slow page can never overwrite a newer one
+let twoFactorNoticeDismissed = false;   // resets on reload/relogin - a reminder, not a block
 const TITLES = {overview:"Overview", orders:"Orders", place:"Place an order", batches:"Batches", queue:"Sorting queue", stages:"Stage updates", users:"Users", audit:"Audit log", track:"Track a batch"};
+// Roles expected to have 2FA on. Not enforced server-side: a reminder banner only, dismissible per session.
+const TWO_FACTOR_EXPECTED_ROLES = ["admin", "producer", "inspector", "warehouse"];
 
 function showShell() {
   const u = session.user, ph = u.role === "client" ? "Go to order number…" : "Go to batch ID…";
+  const needsTwoFactorNotice = !twoFactorNoticeDismissed && !u.twoFactorEnabled && TWO_FACTOR_EXPECTED_ROLES.includes(u.role);
   $("#app").innerHTML = `<a class="skip" href="#view">Skip to main content</a><div class="shell">
     <aside class="side" id="side" aria-label="Main menu">
       <div class="brand">${logo()}</div>
@@ -18,6 +22,9 @@ function showShell() {
       <button class="btn icon ghost" id="burger" aria-label="Open or close menu">${icon("menu")}</button>
       <form class="gsearch" id="gsearch" role="search">${icon("search")}<label class="sr" for="gs">${ph}</label><input id="gs" placeholder="${ph}" autocomplete="off" spellcheck="false"></form>
       <span class="grow"></span>${themeBtn()}</header>
+      ${needsTwoFactorNotice ? `<div class="note" id="tfa-notice" role="status" style="display:flex;gap:.7rem;align-items:center;margin:1rem 1.4rem 0">${icon("shield")}
+        <span style="flex:1">Two-factor authentication is recommended for your role but isn't on yet. <a class="plainlink" href="#security">Turn it on</a>.</span>
+        <button type="button" class="btn icon ghost sm" id="tfa-notice-x" aria-label="Dismiss">${icon("x")}</button></div>` : ""}
       <main class="content" id="view" tabindex="-1"></main></div></div>`;
   $("#nav").insertAdjacentHTML("beforeend", MENU[u.role].map(m => `<a href="#${m[0]}" data-r="${m[0]}">${icon(m[2])}<span class="lbl">${esc(m[1])}</span></a>`).join(""));
   const side = $("#side"), narrow = () => matchMedia("(max-width:900px)").matches;
@@ -25,6 +32,7 @@ function showShell() {
   const closeMenu = () => { side.classList.remove("open"); $("#scrim").classList.remove("show"); };
   $("#burger").onclick = toggle; $("#collapse").onclick = toggle; $("#scrim").onclick = closeMenu; $("#out").onclick = logout;
   $("#nav").onclick = closeMenu;
+  if (needsTwoFactorNotice) $("#tfa-notice-x").onclick = () => { twoFactorNoticeDismissed = true; $("#tfa-notice").remove(); };
   $("#gsearch").onsubmit = e => {
     e.preventDefault(); const v = $("#gs").value.trim(); if (!v) return;
     if (u.role === "client") { if (/^\d+$/.test(v)) location.hash = "order-" + v; else toast("Enter an order number, for example 12.", true); }

@@ -135,22 +135,27 @@ public class AuthController : ControllerBase
     }
 
     /// <summary>
-    /// Changes the signed-in user's own password. Every refresh token (every other session)
-    /// is revoked, so this device stays signed in but all others must log in again.
+    /// Changes the signed-in user's own password. Every other session's refresh token is
+    /// revoked, but this device gets a fresh access token and refresh cookie in the same
+    /// response, so it is not left holding an old token that still demands a password change.
+    /// A wrong current password counts toward the same lockout as a wrong login password, and the
+    /// endpoint is rate limited.
     /// </summary>
-    /// <response code="400">The current password is wrong, or the new one does not meet the rules.</response>
+    /// <response code="400">The current password is wrong, the account is locked, or the new password does not meet the rules.</response>
+    /// <response code="429">Too many attempts from this address. See the Retry-After header.</response>
     [HttpPost("change-password")]
     [Authorize]
     [AllowWhilePasswordChangeRequired]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [EnableRateLimiting(RateLimitPolicies.ChangePassword)]
+    [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> ChangePassword(ChangePasswordRequest request, CancellationToken ct)
+    public async Task<ActionResult<LoginResponse>> ChangePassword(ChangePasswordRequest request, CancellationToken ct)
     {
         var result = await _auth.ChangePasswordAsync(User.UserId(), request.CurrentPassword, request.NewPassword, ct);
         if (!result.IsSuccess) return this.ProblemFor(result);
 
-        Response.Cookies.Delete(RefreshCookie, CookieOptions());
-        return NoContent();
+        SetRefreshCookie(result.Value!);
+        return result.Value!.Login;
     }
 
     /// <summary>Returns the user the access token belongs to.</summary>

@@ -8,7 +8,15 @@ sequenceDiagram
   participant API as TraceLinq API
   U->>UI: username and password
   UI->>API: POST /api/auth/login
-  API-->>UI: access token (RS256, 15 min) + httpOnly refresh cookie
+  alt account has 2FA on
+    API-->>UI: mfaToken ticket (no real tokens yet)
+    U->>UI: 6-digit code from authenticator app
+    UI->>API: POST /api/auth/login/2fa (ticket + code)
+    API-->>UI: access token (RS256, 15 min) + httpOnly refresh cookie
+  else 2FA off
+    API-->>UI: access token (RS256, 15 min) + httpOnly refresh cookie
+  end
+  Note over UI,API: pwd_change claim set: UI shows forced "change your password" screen; only /api/auth/me and /api/auth/change-password work until it's cleared
   U->>UI: open a page
   UI->>API: GET /api/orders (Bearer token)
   API-->>UI: only the data this role may see

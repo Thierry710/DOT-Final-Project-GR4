@@ -111,12 +111,14 @@ function showLanding(focus) {
   // sticky bar gets a background once the page scrolls
   const bar = $("#lnav"), onScroll = () => bar.classList.toggle("stuck", scrollY > 12); onScroll(); addEventListener("scroll", onScroll, {passive:true});
   // stage explorer
-  const journey = $("#journey"), showStage = s => {
+  const journey = $("#journey"), showStage = (s, first) => {
     const i = STAGES.indexOf(s); document.querySelectorAll(".stepbtn").forEach(b => b.setAttribute("aria-selected", b.dataset.stage === s));
-    journey.classList.remove("swap"); void journey.offsetWidth; journey.classList.add("swap");
+    // Restart the fade-in on a click. Not on the first draw: reading offsetWidth then forces the whole page to be laid out
+    // during load (about 100 ms), and nothing needs restarting yet.
+    journey.classList.remove("swap"); if (!first) void journey.offsetWidth; journey.classList.add("swap");
     journey.innerHTML = `<div class="big">${String(i + 1).padStart(2, "0")}</div><h3>${esc(stageName(s))}</h3><p>${esc(STAGE_TEXT[s])}</p><p><span class="badge plain"><span class="dot"></span>Done by: ${esc(JOURNEY_WHO[s])}</span></p>${pipeline(s)}`;
   };
-  document.querySelectorAll(".stepbtn").forEach(b => b.onclick = () => showStage(b.dataset.stage)); showStage("Harvested");
+  document.querySelectorAll(".stepbtn").forEach(b => b.onclick = () => showStage(b.dataset.stage)); showStage("Harvested", true);
   // role explorer
   const panel = $("#rolepanel"), showRole = r => {
     document.querySelectorAll(".tabbtn").forEach(b => b.setAttribute("aria-selected", b.dataset.role === r));

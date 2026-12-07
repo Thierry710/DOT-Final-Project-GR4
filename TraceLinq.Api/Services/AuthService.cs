@@ -30,7 +30,7 @@ public interface IAuthService
     /// Changes the signed-in user's own password. Revokes every refresh token, so other sessions
     /// must sign in again. Fails if the current password is wrong.
     /// </summary>
-    Task<ServiceResult<bool>> ChangePasswordAsync(int userId, string? currentPassword, string? newPassword, CancellationToken ct = default);
+    Task<ServiceResult<AuthResult>> ChangePasswordAsync(int userId, string? currentPassword, string? newPassword, CancellationToken ct = default);
 
     /// <summary>
     /// Redeems an MFA ticket from a login that needed a second factor. Returns null when the
@@ -90,27 +90,7 @@ public class AuthService : IAuthService
 
         if (!passwordOk)
         {
-            user.FailedLoginAttempts++;
-            if (user.FailedLoginAttempts >= MaxFailedAttempts)
-            {
-                user.LockoutEnd = now.AddMinutes(LockoutMinutes);
-                user.FailedLoginAttempts = 0;
-                _db.AuditLogs.Add(new AuditLog
-                {
-                    UserId = user.UserId,
-                    Action = "Account locked for " + LockoutMinutes + " minutes after " + MaxFailedAttempts + " failed logins",
-                    CreatedAt = now
-                });
-            }
-            else
-            {
-                _db.AuditLogs.Add(new AuditLog
-                {
-                    UserId = user.UserId,
-                    Action = "Failed login attempt " + user.FailedLoginAttempts + " of " + MaxFailedAttempts,
-                    CreatedAt = now
-                });
-            }
+            RegisterFailedAttempt(user, now, "login");
             await _db.SaveChangesAsync(ct);
             return null;
         }
@@ -226,31 +206,75 @@ public class AuthService : IAuthService
     public static UserDto ToDto(User u) =>
         new(u.UserId, u.Username, u.FullName, u.Role.ToString(), u.MustChangePassword, u.TwoFactorEnabled);
 
-    public async Task<ServiceResult<bool>> ChangePasswordAsync(
+    public async Task<ServiceResult<AuthResult>> ChangePasswordAsync(
         int userId, string? currentPassword, string? newPassword, CancellationToken ct = default)
     {
         var user = await _db.Users.FirstOrDefaultAsync(u => u.UserId == userId, ct);
         if (user is null)
-            return ServiceResult<bool>.Fail(ErrorKind.NotFound, "User not found.");
+            return ServiceResult<AuthResult>.Fail(ErrorKind.NotFound, "User not found.");
+
+        var now = Now;
+
+        // A locked account cannot be used to guess the password through this endpoint either. The
+        // access token outlives the lockout, so it has to be checked here.
+        if (user.LockoutEnd != null && user.LockoutEnd > now)
+            return ServiceResult<AuthResult>.Fail(ErrorKind.Invalid,
+                "Too many wrong passwords. Try again in " + Math.Ceiling((user.LockoutEnd.Value - now).TotalMinutes) + " minute(s).",
+                "CurrentPassword");
 
         if (!PasswordHasher.Verify(currentPassword ?? "", user.PasswordHash))
-            return ServiceResult<bool>.Fail(ErrorKind.Invalid, "Current password is wrong.", "CurrentPassword");
+        {
+            RegisterFailedAttempt(user, now, "password change");
+            await _db.SaveChangesAsync(ct);
+            return ServiceResult<AuthResult>.Fail(ErrorKind.Invalid, "Current password is wrong.", "CurrentPassword");
+        }
 
         var error = UserService.CheckPassword(newPassword);
         if (error != null)
-            return ServiceResult<bool>.Fail(ErrorKind.Invalid, error, "NewPassword");
+            return ServiceResult<AuthResult>.Fail(ErrorKind.Invalid, error, "NewPassword");
 
         user.PasswordHash = PasswordHasher.Hash(newPassword!);
         user.MustChangePassword = false;
-        var now = Now;
+        user.FailedLoginAttempts = 0;
+        // Every other session is signed out by the password change, but this device shouldn't be
+        // stuck holding an access token that still carries the old pwd_change claim until it
+        // expires - issue it a fresh one (and a fresh refresh token) in the same breath.
         await RevokeAllAsync(userId, now, ct);
+        var result = IssueTokens(user, now);
         _db.AuditLogs.Add(new AuditLog { UserId = userId, Action = "Password changed", CreatedAt = now });
         await _db.SaveChangesAsync(ct);
 
-        return ServiceResult<bool>.Ok(true);
+        return ServiceResult<AuthResult>.Ok(result);
     }
 
     // ---------- helpers ----------
+
+    // Counts one wrong password (at login or when changing it), locking the account at the limit.
+    // Added to the context; the caller saves.
+    private void RegisterFailedAttempt(User user, DateTime now, string what)
+    {
+        user.FailedLoginAttempts++;
+        if (user.FailedLoginAttempts >= MaxFailedAttempts)
+        {
+            user.LockoutEnd = now.AddMinutes(LockoutMinutes);
+            user.FailedLoginAttempts = 0;
+            _db.AuditLogs.Add(new AuditLog
+            {
+                UserId = user.UserId,
+                Action = "Account locked for " + LockoutMinutes + " minutes after " + MaxFailedAttempts + " failed attempts (" + what + ")",
+                CreatedAt = now
+            });
+        }
+        else
+        {
+            _db.AuditLogs.Add(new AuditLog
+            {
+                UserId = user.UserId,
+                Action = "Failed " + what + " attempt " + user.FailedLoginAttempts + " of " + MaxFailedAttempts,
+                CreatedAt = now
+            });
+        }
+    }
 
     // Creates the access token and a new refresh token (saved with the next SaveChanges).
     private AuthResult IssueTokens(User user, DateTime now)

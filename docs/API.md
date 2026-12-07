@@ -4,7 +4,7 @@ For the frontend developers. Everything here matches the code in `TraceLinq.Api`
 
 - **Base URL (local):** `http://localhost:5295`
 - **Format:** JSON in and out, property names in `camelCase`, enums as **names** (`"Harvested"`, never numbers).
-- **Dates:** `yyyy-MM-dd` for dates (`harvestDate`). Timestamps (`occurredAt`, `createdAt`) are the server's local time **without** a timezone suffix, for example `2026-12-05T14:21:58.123`. Do not parse them as UTC.
+- **Dates:** `yyyy-MM-dd` for dates (`harvestDate`). Timestamps (`occurredAt`, `createdAt`, `expiresAt` ...) are **UTC and always end in `Z`**, for example `2026-12-05T14:21:58.123Z`. Parse them as UTC and show them in the viewer's own time zone (in JavaScript, `new Date(value)` does this). Dates without a time are never shifted.
 - **IDs:** batch ids are strings like `BT-20261205-001`; order and user ids are integers.
 
 ## Contents
@@ -133,7 +133,7 @@ No body. `204`. Revokes the refresh token and clears the cookie. Always safe to 
 Signed in. `200`: `{ "userId": 2, "username": "producer1", "fullName": "Jean Producer", "role": "Producer", "mustChangePassword": false, "twoFactorEnabled": false }`.
 
 ### `POST /api/auth/change-password`
-Signed in. `{ "currentPassword": "Pass@123", "newPassword": "NewSecret456" }`. `204`. `400` if the current password is wrong or the new one doesn't meet the rules (at least 8 characters, a letter and a digit). Clears `mustChangePassword` if it was set. This is the one endpoint (along with `me`) still reachable while `mustChangePassword` is true; every other endpoint returns `403` until the password is changed.
+Signed in. `{ "currentPassword": "Pass@123", "newPassword": "NewSecret456" }`. `200`: a fresh `LoginResponse`, same shape as `login` — a new access token and refresh cookie for **this** device. `400` if the current password is wrong or the new one doesn't meet the rules (at least 8 characters, a letter and a digit). Clears `mustChangePassword` if it was set, and revokes every other refresh token (every other session signs out). Adopt the returned access token immediately: the old one still carries whatever `pwd_change` claim it was issued with and keeps getting `403` from everything except this endpoint and `me` until it would otherwise expire. This is the one endpoint (along with `me`) still reachable while `mustChangePassword` is true; every other endpoint returns `403` until the password is changed.
 
 ### `POST /api/auth/2fa/setup`
 Signed in. No body. `200`: `{ "secret": "BASE32SECRET...", "otpAuthUri": "otpauth://totp/TraceLinq:producer1?secret=...&issuer=TraceLinq" }`. Generates a new secret each call; it is not saved as the account's secret until `2fa/enable` confirms it with a code.

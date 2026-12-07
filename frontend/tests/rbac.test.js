@@ -1,4 +1,5 @@
 // Tests for the role menu, the batch statuses, and each step's API call (checked against the OpenAPI spec). Run with: npm test
+process.env.TZ = "Africa/Kigali";   // timestamps arrive in UTC and are shown in local time; pin the zone so this runs the same everywhere
 const test = require("node:test"), assert = require("node:assert"), vm = require("node:vm"), {load, jwt} = require("./helpers");
 const ok = (body, status = 200) => ({status, body});
 const l = load({}), ev = code => JSON.parse(vm.runInContext(`JSON.stringify(${code})`, l.ctx));
@@ -8,9 +9,9 @@ test("the statuses are the backend's list (Failed is separate and final)", () =>
   assert.deepStrictEqual(ev("[...STAGES, FAILED]").sort(), ["Harvested","Processed","InTransit","Received","Sorting","Passed","Failed","Packed","Stored","Exported","Delivered"].sort());
 });
 test("each role sees only its own menu links; the Requests page is gone", () => {
-  assert.deepStrictEqual(ev("MENU.client.map(m=>m[0])"), ["overview", "orders", "place", "track"]);
-  assert.deepStrictEqual(ev("MENU.producer.map(m=>m[0])"), ["overview", "orders", "batches", "track"]);
-  assert.deepStrictEqual(ev("MENU.admin.map(m=>m[0])"), ["overview", "orders", "batches", "users", "audit", "track"]);
+  assert.deepStrictEqual(ev("MENU.client.map(m=>m[0])"), ["overview", "orders", "place", "track", "security"]);
+  assert.deepStrictEqual(ev("MENU.producer.map(m=>m[0])"), ["overview", "orders", "batches", "track", "security"]);
+  assert.deepStrictEqual(ev("MENU.admin.map(m=>m[0])"), ["overview", "orders", "batches", "users", "audit", "track", "security"]);
   assert.strictEqual(ev("Object.values(MENU).flat().some(m=>m[0]==='requests')"), false);
 });
 test("forbidden pages are blocked", () => {
@@ -102,7 +103,7 @@ test("order detail is turned into batches with timelines; list reads the paged {
     "GET /api/orders?pageSize=100":ok({items:[{orderId:12, variety:"Typica", quantity:100, unit:"kg", status:"Open", batchCount:0}], page:1, pageSize:100, totalCount:1})});
   await run(`await api.login("c", "x")`);
   const o = JSON.parse(await run(`return JSON.stringify(await api.order(12))`));
-  assert.deepStrictEqual([o.id, o.requestedDate, o.batches[0].code, o.batches[0].history[0]], ["12", "2026-12-30", "BT-1", {stage:"Harvested", at:"2026-11-30", time:"08:00"}]);
+  assert.deepStrictEqual([o.id, o.requestedDate, o.batches[0].code, o.batches[0].history[0]], ["12", "2026-12-30", "BT-1", {stage:"Harvested", at:"2026-11-30", time:"10:00"}]);
   assert.strictEqual(await run(`return (await api.orders())[0].batchCount`), 0);
 });
 test("client can cancel an order and confirm delivery through the order endpoints", async () => {
@@ -114,7 +115,7 @@ test("users: list, create (role capitalised, weak passwords refused locally), de
   const {run, calls} = asRole("admin", {"GET /api/users?pageSize=100":ok({items:[{userId:4, username:"client1", fullName:"Cleo", role:"Client", isActive:true}]}),
     "POST /api/users":ok({userId:9}, 201), "POST /api/users/4/deactivate":ok({})});
   await run(`await api.login("a", "x")`);
-  assert.deepStrictEqual(JSON.parse(await run(`return JSON.stringify((await api.users())[0])`)), {id:4, username:"client1", name:"Cleo", role:"client", active:true, createdAt:""});
+  assert.deepStrictEqual(JSON.parse(await run(`return JSON.stringify((await api.users())[0])`)), {id:4, username:"client1", name:"Cleo", role:"client", active:true, locked:false, createdAt:""});
   assert.match(await run(`try { await api.createUser({username:"new1", fullName:"N", password:"12345678", role:"client"}) } catch (e) { return e.message }`), /letters and numbers/);
   await run(`await api.createUser({username:"new1", fullName:"N", password:"Secret123", role:"client"}); await api.setUserActive(4, false)`);
   assert.strictEqual(calls.find(c => c.key === "POST /api/users").body.role, "Client");

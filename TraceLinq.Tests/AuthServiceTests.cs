@@ -1,3 +1,4 @@
+using System.IdentityModel.Tokens.Jwt;
 using Microsoft.EntityFrameworkCore;
 using TraceLinq.Api.Options;
 using TraceLinq.Api.Services;
@@ -261,5 +262,9 @@ public class AuthServiceTests
 
         Assert.True(result.IsSuccess);
         Assert.False((await _db.Users.AsNoTracking().SingleAsync()).MustChangePassword);
+        // The fresh token handed back must not still carry the claim that was true a moment ago -
+        // otherwise this device would keep being told to change its password until the old token expired.
+        var jwt = new JwtSecurityTokenHandler().ReadJwtToken(result.Value!.Login.AccessToken);
+        Assert.DoesNotContain(jwt.Claims, c => c.Type == "pwd_change");
     }
 }

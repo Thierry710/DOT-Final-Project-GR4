@@ -7,16 +7,22 @@ two-factor authentication (2FA) work. For the API shapes behind all of this, see
 ## 1. Sample accounts (local development only)
 
 A fresh development database is seeded with one account per role. All of them share the
-same password, and **none of them require a password change** — they're meant to be
-usable immediately.
 
-| Username | Role |
-|---|---|
-| `admin` | Admin |
-| `producer1` | Producer |
-| `inspector1` | Inspector |
-| `warehouse1` | Warehouse |
-| `client1` | Client |
+same starting password.
+
+| Username | Role | Forced password change on first login? |
+|---|---|---|
+| `admin` | Admin | **Yes** — change it before doing anything else |
+| `producer1` | Producer | No |
+| `inspector1` | Inspector | No |
+| `warehouse1` | Warehouse | No |
+| `client1` | Client | No |
+
+The admin account is deliberately not left usable with its seeded password, even in
+development — it's the one account that can create every other account, so it gets the
+same forced-change treatment section 2 describes. The other four are sample/demo
+accounts meant to be usable immediately, so they skip it.
+
 
 **Password for all of them: `Pass@123`**
 
@@ -52,9 +58,18 @@ up the next time that person signs in — exactly like a brand-new account.
 
 ## 4. Two-factor authentication (2FA)
 
-2FA is optional, and off by default for every account (including the seeded sample
-accounts). Each signed-in user turns it on for themselves from the **Security** page
-(in the sidebar menu, under every role).
+
+2FA is off by default for every account. Each signed-in user turns it on for themselves
+from the **Security** page (in the sidebar menu, under every role) — there is no
+admin-side "turn it on for someone else."
+
+**Admin, Producer, Inspector and Warehouse accounts are expected to have it on.** This
+is a reminder, not an enforced requirement: an account in one of those roles that
+hasn't enabled 2FA sees a dismissible banner in the app pointing at the Security page,
+but nothing is actually blocked server-side — unlike the forced password change in
+section 2, logging in and using the app works exactly the same either way. Client
+accounts never see this reminder; 2FA is purely optional for them.
+
 
 ### Turning it on
 1. Open **Security** → "Turn on two-factor authentication".

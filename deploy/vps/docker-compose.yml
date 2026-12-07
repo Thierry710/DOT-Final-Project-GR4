@@ -25,6 +25,10 @@ services:
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__DefaultConnection: "Server=mssql,1433;Database=TraceLinq;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True"
       Cors__AllowedOrigins__0: "https://smartduka.site"
+      # The five sample accounts get THIS password. Without it they would get the well-known one from the
+      # public README, and anyone could sign in as admin. Only used when the database is first seeded; see
+      # README.md for changing the passwords of a database that already exists.
+      Seed__Password: "${DEMO_PASSWORD:?Set DEMO_PASSWORD in deploy/vps/.env - at least 10 characters, not the README one}"
     depends_on: [mssql]
     networks: [tracelinq]
     restart: unless-stopped
@@ -34,6 +38,9 @@ services:
     volumes:
       - ../../frontend:/usr/share/nginx/html:ro
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      # Directories, not single files, so a git pull is seen by the running container.
+      - ./snippets:/etc/nginx/snippets/vps:ro
+      - ../../frontend/deploy:/etc/nginx/snippets/frontend:ro
       - ./certs:/etc/nginx/certs:ro
     ports:
       - "8443:8443"
