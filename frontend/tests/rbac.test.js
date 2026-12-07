@@ -9,9 +9,9 @@ test("the statuses are the backend's list (Failed is separate and final)", () =>
   assert.deepStrictEqual(ev("[...STAGES, FAILED]").sort(), ["Harvested","Processed","InTransit","Received","Sorting","Passed","Failed","Packed","Stored","Exported","Delivered"].sort());
 });
 test("each role sees only its own menu links; the Requests page is gone", () => {
-  assert.deepStrictEqual(ev("MENU.client.map(m=>m[0])"), ["overview", "orders", "place", "track"]);
-  assert.deepStrictEqual(ev("MENU.producer.map(m=>m[0])"), ["overview", "orders", "batches", "track"]);
-  assert.deepStrictEqual(ev("MENU.admin.map(m=>m[0])"), ["overview", "orders", "batches", "users", "audit", "track"]);
+  assert.deepStrictEqual(ev("MENU.client.map(m=>m[0])"), ["overview", "orders", "place", "track", "security"]);
+  assert.deepStrictEqual(ev("MENU.producer.map(m=>m[0])"), ["overview", "orders", "batches", "track", "security"]);
+  assert.deepStrictEqual(ev("MENU.admin.map(m=>m[0])"), ["overview", "orders", "batches", "users", "audit", "track", "security"]);
   assert.strictEqual(ev("Object.values(MENU).flat().some(m=>m[0]==='requests')"), false);
 });
 test("forbidden pages are blocked", () => {

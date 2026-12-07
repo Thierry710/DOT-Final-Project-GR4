@@ -5,7 +5,9 @@ const ok = (body, status = 200) => ({status, body});
 test("login stores the token in memory and reads the role from it", async () => {
   const t = jwt({sub:"7", role:"Producer"});
   const {run, calls} = load({"POST /api/auth/login":ok({accessToken:t, user:{userId:7, username:"producer1", fullName:"Pat Producer", role:"Producer"}})});
-  const u = JSON.parse(await run(`return JSON.stringify(await api.login(" producer1 ", "Pass@123"))`));
+  const r = JSON.parse(await run(`return JSON.stringify(await api.login(" producer1 ", "Pass@123"))`));
+  assert.strictEqual(r.requiresTwoFactor, false);                        // no second step for this account
+  const u = r.user;
   assert.deepStrictEqual([u.role, u.username, u.name], ["producer", "producer1", "Pat Producer"]);
   assert.strictEqual(calls[0].body.username, "producer1");
   assert.strictEqual(calls[0].opts.credentials, "include");

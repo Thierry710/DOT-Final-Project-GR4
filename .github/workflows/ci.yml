@@ -56,11 +56,24 @@ jobs:
             --project TraceLinq.Data --startup-project TraceLinq.Api \
             --output migrations.sql
 
+  # The frontend unit tests (they use a fake fetch, so no server is needed).
+  frontend-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm test
+
   # Only after a merge to main. Pulls the new code on the VPS and rebuilds the stack there
   # (docker compose builds from source, so there is no build artifact to hand it here). The VPS
   # clone already has its own deploy/vps/.env (DB password etc.).
   deploy:
-    needs: build-test
+    needs: [build-test, frontend-test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
