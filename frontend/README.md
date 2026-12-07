@@ -53,7 +53,7 @@ Try the whole flow: `client1` places an order, `producer1` registers a batch, re
 | RBAC | Menu, page guard and the server. The server is the real check |
 | CI/CD | Tests, Lighthouse, then deploy to GitHub Pages from `main`. **Deployment target not agreed yet, see below** |
 | DPO, architecture, data flow docs | `docs/` (updated) |
-| Use "art", "ARTEX" | Not done: I don't know what these mean. Please tell me |
+| ARTEX | [artex.lol](https://artex.lol) is an autonomous pentesting console for AI security agents, used during grading. No app change needed for it specifically — see the Security notes above and `docs/openapi.json` for what it has to work with |
 
 ## Open points (need the team)
 - **Where to host.** The refresh cookie only works when the app and the API share a site (for example `app.example.com` and `api.example.com`). From `github.io` calling another domain, refresh fails silently and every reload logs the user out. The CI job that deploys to GitHub Pages stays as it was until this is decided.

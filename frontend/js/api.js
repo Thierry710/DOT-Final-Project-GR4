@@ -89,6 +89,23 @@ const toTrace = t => ({id:t.batchId, variety:t.variety, weight:t.quantity, unit:
   stage:t.status, quality:t.qualityResult || "", checkedAt:dateOnly(t.checkedAt), history:toEvents(t.timeline)});
 const toUser = u => ({id:u.userId, username:u.username, name:u.fullName || "", role:String(u.role || "").toLowerCase(), active:u.isActive !== false, locked:!!u.isLocked, createdAt:dateOnly(u.createdAt)});
 
+// orders/batches/users are pulled in full (via listAll below) on every page that shows them, which
+// otherwise means re-fetching the whole role-visible list on every navigation back to a list page.
+// A short-lived cache turns "visit overview, then orders, then back to overview" into one fetch
+// instead of three. Any call that changes that resource clears its entry so the next read is fresh.
+const CACHE_TTL_MS = 15000;
+const cache = {};
+async function cached(key, fetcher) {
+  const hit = cache[key];
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.data;
+  const data = await fetcher();
+  cache[key] = {data, at: Date.now()};
+  return data;
+}
+const invalidate = (...keys) => keys.forEach(k => delete cache[k]);
+// Signing in as someone else in the same tab must never show the previous account's cached lists.
+function clearCache() { for (const k in cache) delete cache[k]; }
+
 // The API pages its lists (at most 100 per page). Read every page so nothing is silently cut off.
 async function listAll(path) {
   const first = await http("GET", path);
@@ -107,11 +124,11 @@ const api = {
   async login(username, password) {
     const r = await http("POST", EP.login, {username:username.trim(), password}, {auth:"none"});
     if (r.requiresTwoFactor) return {requiresTwoFactor:true, mfaToken:r.mfaToken};
-    setSession(r, {username:username.trim()}); return {requiresTwoFactor:false, user:session.user};
+    clearCache(); setSession(r, {username:username.trim()}); return {requiresTwoFactor:false, user:session.user};
   },
   async loginTwoFactor(mfaToken, code) {
     const r = await http("POST", EP.loginTwoFactor, {mfaToken, code}, {auth:"none"});
-    setSession(r); return session.user;
+    clearCache(); setSession(r); return session.user;
   },
   async logout() { try { await http("POST", EP.logout, undefined, {auth:"optional"}); } finally { endSession(); } },
   async changePassword(currentPassword, newPassword) {
@@ -133,30 +150,33 @@ const api = {
   },
 
   /* --- orders: the client places them directly --- */
-  async orders() { return (await listAll(EP.orders)).map(toOrder); },
+  async orders() { return cached("orders", async () => (await listAll(EP.orders)).map(toOrder)); },
   async order(id) { return toOrder(await http("GET", EP.order(id))); },
   async placeOrder({variety, quantity, unit, requestedDate}) {
     if (!VARIETIES.includes(variety)) throw new ApiError("Please choose a variety.", 400);
     if (!(quantity > 0)) throw new ApiError("Quantity must be more than 0.", 400);
     if (!UNITS.includes(unit)) throw new ApiError("Please choose a unit.", 400);
     if (!requestedDate) throw new ApiError("Please choose the date you need it by.", 400);
-    return http("POST", EP.orderBase, {variety, quantity, unit, requestedDate});
+    const r = await http("POST", EP.orderBase, {variety, quantity, unit, requestedDate});
+    invalidate("orders"); return r;
   },
-  cancelOrder: id => http("POST", EP.cancelOrder(id)),
-  confirmDelivery: (orderId, batchId) => http("POST", EP.confirmDelivery(orderId, batchId)),
+  async cancelOrder(id) { const r = await http("POST", EP.cancelOrder(id)); invalidate("orders"); return r; },
+  async confirmDelivery(orderId, batchId) { const r = await http("POST", EP.confirmDelivery(orderId, batchId)); invalidate("orders", "batches"); return r; },
 
   /* --- batches --- */
-  async batches() { return (await listAll(EP.batches)).map(toBatch); },
+  async batches() { return cached("batches", async () => (await listAll(EP.batches)).map(toBatch)); },
   async batch(id) { return toBatchDetail(await http("GET", EP.batch(id))); },
   async registerBatch(order, {quantity, originLocation, harvestDate}) {   // variety and unit come from the order
     if (!(quantity > 0)) throw new ApiError("Weight must be more than 0.", 400);
     if (!String(originLocation || "").trim()) throw new ApiError("Please enter where it was grown.", 400);
-    return http("POST", EP.batchBase, {variety:order.variety, quantity, unit:order.unit, originLocation:originLocation.trim(), harvestDate, orderId:Number(order.id)});
+    const r = await http("POST", EP.batchBase, {variety:order.variety, quantity, unit:order.unit, originLocation:originLocation.trim(), harvestDate, orderId:Number(order.id)});
+    invalidate("orders", "batches"); return r;
   },
   // One call for every stage change. `step` is an entry of STEPS (rbac.js). Empty fields are left out.
   async advance(batchId, step, values) {
     const body = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== "" && v !== undefined && !(typeof v === "number" && isNaN(v))));
-    return http("POST", EP.step(batchId, step.action), Object.keys(body).length ? body : undefined);
+    const r = await http("POST", EP.step(batchId, step.action), Object.keys(body).length ? body : undefined);
+    invalidate("orders", "batches"); return r;
   },
   async locations() { return asList(await http("GET", EP.locations)).map(l => ({id:l.locationId, name:l.locationName || ""})); },
   // Public QR lookup: no sign-in, no staff names.
@@ -168,20 +188,22 @@ const api = {
   },
 
   /* --- admin --- */
-  async users() { return (await listAll(EP.users)).map(toUser); },
+  async users() { return cached("users", async () => (await listAll(EP.users)).map(toUser)); },
   async createUser({username, fullName, password, role}) {
     if (!/^[A-Za-z0-9._-]{3,50}$/.test(username || "")) throw new ApiError("Username must be 3 to 50 letters, numbers, dots, dashes or underscores, with no spaces.", 400);
     if (!String(fullName || "").trim()) throw new ApiError("Please enter the person’s full name.", 400);
     if (!password || password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) throw new ApiError("Password must be at least 8 characters and contain letters and numbers.", 400);
     if (!ROLES.includes(role)) throw new ApiError("Please choose a role.", 400);
-    return http("POST", EP.userBase, {username, fullName, password, role:roleName(role)});
+    const r = await http("POST", EP.userBase, {username, fullName, password, role:roleName(role)});
+    invalidate("users"); return r;
   },
-  setUserActive: (id, on) => http("POST", EP.userActive(id, on)),
-  resetPassword: id => http("POST", EP.userResetPassword(id)),
-  unlockUser: id => http("POST", EP.userUnlock(id)),
-  changeRole(id, role) {
+  async setUserActive(id, on) { const r = await http("POST", EP.userActive(id, on)); invalidate("users"); return r; },
+  async resetPassword(id) { const r = await http("POST", EP.userResetPassword(id)); invalidate("users"); return r; },
+  async unlockUser(id) { const r = await http("POST", EP.userUnlock(id)); invalidate("users"); return r; },
+  async changeRole(id, role) {
     if (!ROLES.includes(role)) throw new ApiError("Please choose a role.", 400);
-    return http("PUT", EP.userRole(id), {role:roleName(role)});
+    const r = await http("PUT", EP.userRole(id), {role:roleName(role)});
+    invalidate("users"); return r;
   },
   // One page of the audit trail (newest first). Admin only.
   async auditLogs({page = 1, pageSize = 20, userId, batchId} = {}) {
