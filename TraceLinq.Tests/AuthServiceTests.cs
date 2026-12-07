@@ -17,6 +17,13 @@ public class MutableTimeProvider : TimeProvider
     public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
 }
 
+/// <summary>No-op stand-in: these tests exercise AuthService's own logic, not the real encryption.</summary>
+public class PassthroughTwoFactorSecretProtector : ITwoFactorSecretProtector
+{
+    public string Protect(string secret) => secret;
+    public string Unprotect(string protectedSecret) => protectedSecret;
+}
+
 public class AuthServiceTests
 {
     private const string Password = "Secret123";
@@ -35,7 +42,7 @@ public class AuthServiceTests
 
         var options = Microsoft.Extensions.Options.Options.Create(new JwtOptions());
         var keys = SigningKeys.Create(options.Value, isDevelopment: true);
-        _auth = new AuthService(_db, new TokenService(options, keys), options, _clock);
+        _auth = new AuthService(_db, new TokenService(options, keys), options, _clock, new PassthroughTwoFactorSecretProtector());
     }
 
     private async Task FailLoginsAsync(int count)
@@ -114,7 +121,7 @@ public class AuthServiceTests
 
         Assert.NotNull(refreshed);
         Assert.NotEqual(login.RefreshToken, refreshed!.RefreshToken);
-        Assert.Equal("pat", refreshed.Login.User.Username);
+        Assert.Equal("pat", refreshed.Login.User!.Username);
         Assert.Equal(2, _db.RefreshTokens.Count());
         Assert.Single(_db.RefreshTokens.Where(t => t.RevokedAt == null));
     }
@@ -170,5 +177,101 @@ public class AuthServiceTests
         Assert.NotNull(await _auth.RefreshAsync(two.RefreshToken));
         await _auth.LogoutAsync(null);
         await _auth.LogoutAsync("unknown");
+    }
+
+    // ---------- two-factor login ----------
+
+    private void EnableTwoFactor(out string secret)
+    {
+        secret = Totp.GenerateSecret();
+        _user.TwoFactorSecret = secret; // PassthroughTwoFactorSecretProtector: stored exactly as given
+        _user.TwoFactorEnabled = true;
+        _db.SaveChanges();
+    }
+
+    [Fact]
+    public async Task A_correct_password_for_a_two_factor_account_returns_a_ticket_not_tokens()
+    {
+        EnableTwoFactor(out _);
+
+        var result = await _auth.LoginAsync("pat", Password);
+
+        Assert.NotNull(result);
+        Assert.True(result!.Login.RequiresTwoFactor);
+        Assert.NotNull(result.Login.MfaToken);
+        Assert.Null(result.Login.AccessToken);
+        Assert.Contains(_db.AuditLogs, a => a.Action.Contains("awaiting two-factor"));
+    }
+
+    [Fact]
+    public async Task The_right_code_redeems_the_ticket_for_real_tokens()
+    {
+        EnableTwoFactor(out var secret);
+        var pending = (await _auth.LoginAsync("pat", Password))!;
+        var code = CurrentCode(secret, _clock.GetUtcNow());
+
+        var result = await _auth.CompleteTwoFactorAsync(pending.Login.MfaToken!, code);
+
+        Assert.NotNull(result);
+        Assert.False(result!.Login.RequiresTwoFactor);
+        Assert.Equal("pat", result.Login.User!.Username);
+        Assert.Contains(_db.AuditLogs, a => a.Action == "Login (API, two-factor)");
+    }
+
+    [Fact]
+    public async Task A_wrong_code_is_refused_and_the_ticket_is_still_used_up()
+    {
+        EnableTwoFactor(out var secret);
+        var pending = (await _auth.LoginAsync("pat", Password))!;
+        var right = CurrentCode(secret, _clock.GetUtcNow());
+        var wrong = right == "000000" ? "111111" : "000000";
+
+        Assert.Null(await _auth.CompleteTwoFactorAsync(pending.Login.MfaToken!, wrong));
+        // Single-use: even the right code no longer works once the ticket has been tried once.
+        Assert.Null(await _auth.CompleteTwoFactorAsync(pending.Login.MfaToken!, right));
+    }
+
+    [Fact]
+    public async Task An_expired_ticket_is_refused_even_with_the_right_code()
+    {
+        EnableTwoFactor(out var secret);
+        var pending = (await _auth.LoginAsync("pat", Password))!;
+        var code = CurrentCode(secret, _clock.GetUtcNow());
+
+        _clock.Advance(TimeSpan.FromMinutes(AuthService.MfaChallengeMinutes + 1));
+
+        Assert.Null(await _auth.CompleteTwoFactorAsync(pending.Login.MfaToken!, code));
+    }
+
+    [Fact]
+    public async Task An_unknown_ticket_is_refused()
+    {
+        Assert.Null(await _auth.CompleteTwoFactorAsync("not-a-real-ticket", "123456"));
+    }
+
+    // ---------- must change password ----------
+
+    [Fact]
+    public async Task Changing_the_password_clears_the_must_change_flag()
+    {
+        _user.MustChangePassword = true;
+        await _db.SaveChangesAsync();
+
+        var result = await _auth.ChangePasswordAsync(_user.UserId, Password, "NewSecret456");
+
+        Assert.True(result.IsSuccess);
+        Assert.False((await _db.Users.AsNoTracking().SingleAsync()).MustChangePassword);
+    }
+
+    // Finds the 6-digit code for `at` by brute force, since neither Totp nor AuthService expose a generator.
+    private static string CurrentCode(string secret, DateTimeOffset at)
+    {
+        for (var i = 0; i <= 999_999; i++)
+        {
+            var candidate = i.ToString("D6");
+            if (Totp.Verify(secret, candidate, at))
+                return candidate;
+        }
+        throw new InvalidOperationException("No code matched - Totp.Verify is broken.");
     }
 }

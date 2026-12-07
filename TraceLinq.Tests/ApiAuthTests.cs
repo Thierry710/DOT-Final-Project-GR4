@@ -55,7 +55,7 @@ public class ApiAuthTests : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = (await response.Content.ReadFromJsonAsync<LoginResponse>(Json.Options))!;
         Assert.False(string.IsNullOrEmpty(body.AccessToken));
-        Assert.Equal("Producer", body.User.Role);
+        Assert.Equal("Producer", body.User!.Role);
         Assert.True(body.ExpiresAt > DateTime.UtcNow);
     }
 

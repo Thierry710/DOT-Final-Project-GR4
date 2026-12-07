@@ -102,7 +102,7 @@ public class ApiSessionTests : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
         var body = (await refreshed.Content.ReadFromJsonAsync<LoginResponse>(Json.Options))!;
         Assert.NotEqual(firstToken, body.AccessToken);
-        Assert.Equal("producer1", body.User.Username);
+        Assert.Equal("producer1", body.User!.Username);
         var newCookie = RefreshValue(refreshed)!;
         Assert.NotEqual(cookie, newCookie);
 

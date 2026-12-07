@@ -15,14 +15,16 @@ namespace TraceLinq.Api.Controllers;
 public class AuthController : ControllerBase
 {
     private readonly IAuthService _auth;
+    private readonly ITwoFactorService _twoFactor;
     /// <summary>Name of the httpOnly cookie that carries the refresh token.</summary>
     public const string RefreshCookie = "refresh_token";
 
     private readonly AppDbContext _db;
 
-    public AuthController(IAuthService auth, AppDbContext db)
+    public AuthController(IAuthService auth, ITwoFactorService twoFactor, AppDbContext db)
     {
         _auth = auth;
+        _twoFactor = twoFactor;
         _db = db;
     }
 
@@ -41,8 +43,58 @@ public class AuthController : ControllerBase
         if (result is null)
             return Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Invalid username or password.");
 
+        // A pending two-factor challenge gets no cookie yet - only POST /api/auth/login/2fa issues one.
+        if (!result.Login.RequiresTwoFactor)
+            SetRefreshCookie(result);
+        return result.Login;
+    }
+
+    /// <summary>Finishes a login that needed a second factor: the ticket from <c>login</c>, plus the current code.</summary>
+    /// <response code="200">The code was right: the same body <c>login</c> returns for a one-step login.</response>
+    /// <response code="401">The ticket is unknown or expired, or the code is wrong. Either way, sign in again.</response>
+    [HttpPost("login/2fa")]
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.Login)]
+    [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<LoginResponse>> LoginTwoFactor(TwoFactorLoginRequest request, CancellationToken ct)
+    {
+        var result = await _auth.CompleteTwoFactorAsync(request.MfaToken ?? "", request.Code, ct);
+        if (result is null)
+            return Problem(statusCode: StatusCodes.Status401Unauthorized, title: "That code is wrong or has expired. Please sign in again.");
+
         SetRefreshCookie(result);
         return result.Login;
+    }
+
+    /// <summary>Starts (or restarts) two-factor enrolment: a new secret to scan as a QR code or enter by hand.</summary>
+    [HttpPost("2fa/setup")]
+    [Authorize]
+    [ProducesResponseType(typeof(TwoFactorSetupDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<TwoFactorSetupDto>> SetupTwoFactor(CancellationToken ct) =>
+        this.ToActionResult(await _twoFactor.SetupAsync(User.UserId(), ct));
+
+    /// <summary>Confirms enrolment with a code from the authenticator app, turning two-factor on.</summary>
+    [HttpPost("2fa/enable")]
+    [Authorize]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> EnableTwoFactor(TwoFactorCodeRequest request, CancellationToken ct)
+    {
+        var result = await _twoFactor.EnableAsync(User.UserId(), request.Code, ct);
+        return result.IsSuccess ? NoContent() : this.ProblemFor(result);
+    }
+
+    /// <summary>Turns two-factor off. Needs the current password (not a code), so a lost device cannot lock anyone out.</summary>
+    [HttpPost("2fa/disable")]
+    [Authorize]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> DisableTwoFactor(TwoFactorDisableRequest request, CancellationToken ct)
+    {
+        var result = await _twoFactor.DisableAsync(User.UserId(), request.Password, ct);
+        return result.IsSuccess ? NoContent() : this.ProblemFor(result);
     }
 
     /// <summary>
@@ -89,6 +141,7 @@ public class AuthController : ControllerBase
     /// <response code="400">The current password is wrong, or the new one does not meet the rules.</response>
     [HttpPost("change-password")]
     [Authorize]
+    [AllowWhilePasswordChangeRequired]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> ChangePassword(ChangePasswordRequest request, CancellationToken ct)
@@ -105,6 +158,7 @@ public class AuthController : ControllerBase
     /// <response code="401">Missing, invalid or expired token, or the account was deactivated.</response>
     [HttpGet("me")]
     [Authorize]
+    [AllowWhilePasswordChangeRequired]
     [ProducesResponseType(typeof(UserDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<UserDto>> Me(CancellationToken ct)
