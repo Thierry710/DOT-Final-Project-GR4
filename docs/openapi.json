@@ -174,6 +174,229 @@
         }
       }
     },
+    "/api/auth/login/2fa": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Finishes a login that needed a second factor: the ticket from `login`, plus the current code.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorLoginRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorLoginRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorLoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The code was right: the same body `login` returns for a one-step login.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The ticket is unknown or expired, or the code is wrong. Either way, sign in again.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/2fa/setup": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Starts (or restarts) two-factor enrolment: a new secret to scan as a QR code or enter by hand.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorSetupDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorSetupDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorSetupDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/2fa/enable": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Confirms enrolment with a code from the authenticator app, turning two-factor on.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorCodeRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorCodeRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorCodeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/2fa/disable": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Turns two-factor off. Needs the current password (not a code), so a lost device cannot lock anyone out.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorDisableRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorDisableRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorDisableRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/refresh": {
       "post": {
         "tags": [
@@ -3028,14 +3251,24 @@
           "expiresAt": {
             "type": "string",
             "description": "When the access token stops being valid (UTC).",
-            "format": "date-time"
+            "format": "date-time",
+            "nullable": true
           },
           "user": {
             "$ref": "#/components/schemas/UserDto"
+          },
+          "requiresTwoFactor": {
+            "type": "boolean",
+            "description": "True when a second factor is still needed."
+          },
+          "mfaToken": {
+            "type": "string",
+            "description": "Only set when TraceLinq.Api.DTOs.LoginResponse.RequiresTwoFactor is true.",
+            "nullable": true
           }
         },
         "additionalProperties": false,
-        "description": "Returned after a successful login."
+        "description": "Returned after a successful login, or after a correct username/password for an account that\r\nstill needs a second factor. In the second case TraceLinq.Api.DTOs.LoginResponse.AccessToken, TraceLinq.Api.DTOs.LoginResponse.ExpiresAt\r\nand TraceLinq.Api.DTOs.LoginResponse.User are null, TraceLinq.Api.DTOs.LoginResponse.RequiresTwoFactor is true, and TraceLinq.Api.DTOs.LoginResponse.MfaToken\r\nis the ticket to send to `POST /api/auth/login/2fa` along with the code."
       },
       "OrderBatchDto": {
         "type": "object",
@@ -3496,6 +3729,72 @@
         "additionalProperties": false,
         "description": "Body of `POST /api/batches/{id}/store`."
       },
+      "TwoFactorCodeRequest": {
+        "required": [
+          "code"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "maxLength": 6,
+            "minLength": 6,
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Body of `POST /api/auth/2fa/enable`: the code from the authenticator app for the secret `2fa/setup` returned."
+      },
+      "TwoFactorDisableRequest": {
+        "required": [
+          "password"
+        ],
+        "type": "object",
+        "properties": {
+          "password": {
+            "maxLength": 200,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Body of `POST /api/auth/2fa/disable`."
+      },
+      "TwoFactorLoginRequest": {
+        "required": [
+          "code",
+          "mfaToken"
+        ],
+        "type": "object",
+        "properties": {
+          "mfaToken": {
+            "maxLength": 200,
+            "minLength": 0,
+            "type": "string"
+          },
+          "code": {
+            "maxLength": 6,
+            "minLength": 6,
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Body of `POST /api/auth/login/2fa`: the ticket from the login response, plus the code."
+      },
+      "TwoFactorSetupDto": {
+        "type": "object",
+        "properties": {
+          "secret": {
+            "type": "string",
+            "nullable": true
+          },
+          "otpAuthUri": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Returned by `POST /api/auth/2fa/setup`: scan TraceLinq.Api.DTOs.TwoFactorSetupDto.OtpAuthUri as a QR code,\r\n            or type TraceLinq.Api.DTOs.TwoFactorSetupDto.Secret in by hand, then confirm with `2fa/enable`."
+      },
       "UserAdminDto": {
         "type": "object",
         "properties": {
@@ -3523,6 +3822,12 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "mustChangePassword": {
+            "type": "boolean"
+          },
+          "twoFactorEnabled": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false,
@@ -3572,6 +3877,12 @@
           "role": {
             "type": "string",
             "nullable": true
+          },
+          "mustChangePassword": {
+            "type": "boolean"
+          },
+          "twoFactorEnabled": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false,

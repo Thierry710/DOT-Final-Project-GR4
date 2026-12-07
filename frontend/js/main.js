@@ -26,7 +26,7 @@ function onHash() {
 window.addEventListener("hashchange", onHash);
 
 // On page load, ask the server for a token with the refresh cookie. If it works the person is still signed in.
-restoreSession().then(() => { resetIdle(); showShell(); }, () => {
+restoreSession().then(() => { resetIdle(); if (session.user.mustChangePassword) showForcedPasswordChange(); else showShell(); }, () => {
   const h = location.hash.slice(1);
   if (h.startsWith("trace-")) return showTrace(decodeURIComponent(h.slice(6)));
   afterLogin = h && h !== "overview" && !h.startsWith("trace") ? h : "";

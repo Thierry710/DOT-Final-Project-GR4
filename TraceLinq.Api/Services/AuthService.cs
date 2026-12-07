@@ -31,6 +31,12 @@ public interface IAuthService
     /// must sign in again. Fails if the current password is wrong.
     /// </summary>
     Task<ServiceResult<bool>> ChangePasswordAsync(int userId, string? currentPassword, string? newPassword, CancellationToken ct = default);
+
+    /// <summary>
+    /// Redeems an MFA ticket from a login that needed a second factor. Returns null when the
+    /// ticket is unknown, expired, or the code is wrong; the ticket is single-use either way.
+    /// </summary>
+    Task<AuthResult?> CompleteTwoFactorAsync(string mfaToken, string? code, CancellationToken ct = default);
 }
 
 public class AuthService : IAuthService
@@ -45,17 +51,24 @@ public class AuthService : IAuthService
     // as long as a wrong password and the two cannot be told apart by timing.
     private static readonly string DummyHash = PasswordHasher.Hash("not-a-real-password");
 
+    /// <summary>How long an MFA ticket (from password-correct to code-verified) stays usable.</summary>
+    public const int MfaChallengeMinutes = 5;
+
     private readonly AppDbContext _db;
     private readonly ITokenService _tokens;
     private readonly JwtOptions _options;
     private readonly TimeProvider _time;
+    private readonly ITwoFactorSecretProtector _twoFactorSecrets;
 
-    public AuthService(AppDbContext db, ITokenService tokens, IOptions<JwtOptions> options, TimeProvider time)
+    public AuthService(
+        AppDbContext db, ITokenService tokens, IOptions<JwtOptions> options, TimeProvider time,
+        ITwoFactorSecretProtector twoFactorSecrets)
     {
         _db = db;
         _tokens = tokens;
         _options = options.Value;
         _time = time;
+        _twoFactorSecrets = twoFactorSecrets;
     }
 
     private DateTime Now => _time.GetUtcNow().DateTime;
@@ -104,8 +117,57 @@ public class AuthService : IAuthService
 
         user.FailedLoginAttempts = 0;
         user.LockoutEnd = null;
+
+        if (user.TwoFactorEnabled)
+        {
+            var ticket = Base64Url(RandomNumberGenerator.GetBytes(32));
+            _db.MfaChallenges.Add(new MfaChallenge
+            {
+                UserId = user.UserId,
+                TokenHash = Hash(ticket),
+                CreatedAt = now,
+                ExpiresAt = now.AddMinutes(MfaChallengeMinutes)
+            });
+            _db.AuditLogs.Add(new AuditLog
+            {
+                UserId = user.UserId,
+                Action = "Password verified; awaiting two-factor code",
+                CreatedAt = now
+            });
+            await _db.SaveChangesAsync(ct);
+
+            // RefreshToken/RefreshExpiresAt are unused placeholders here: the controller checks
+            // Login.RequiresTwoFactor before it would ever read or cookie them.
+            return new AuthResult(new LoginResponse(null, null, null, RequiresTwoFactor: true, MfaToken: ticket), "", default);
+        }
+
         _db.AuditLogs.Add(new AuditLog { UserId = user.UserId, Action = "Login (API)", CreatedAt = now });
 
+        var result = IssueTokens(user, now);
+        await _db.SaveChangesAsync(ct);
+        return result;
+    }
+
+    public async Task<AuthResult?> CompleteTwoFactorAsync(string mfaToken, string? code, CancellationToken ct = default)
+    {
+        var hash = Hash(mfaToken);
+        var challenge = await _db.MfaChallenges.Include(c => c.User).FirstOrDefaultAsync(c => c.TokenHash == hash, ct);
+        if (challenge is null)
+            return null;
+
+        // Single-use regardless of outcome: a wrong guess does not get a second try at the same ticket.
+        _db.MfaChallenges.Remove(challenge);
+
+        var now = Now;
+        var user = challenge.User;
+        if (challenge.ExpiresAt <= now || !user.IsActive || string.IsNullOrEmpty(user.TwoFactorSecret)
+            || !Totp.Verify(_twoFactorSecrets.Unprotect(user.TwoFactorSecret), code, new DateTimeOffset(now, TimeSpan.Zero)))
+        {
+            await _db.SaveChangesAsync(ct);
+            return null;
+        }
+
+        _db.AuditLogs.Add(new AuditLog { UserId = user.UserId, Action = "Login (API, two-factor)", CreatedAt = now });
         var result = IssueTokens(user, now);
         await _db.SaveChangesAsync(ct);
         return result;
@@ -161,7 +223,8 @@ public class AuthService : IAuthService
         await _db.SaveChangesAsync(ct);
     }
 
-    public static UserDto ToDto(User u) => new(u.UserId, u.Username, u.FullName, u.Role.ToString());
+    public static UserDto ToDto(User u) =>
+        new(u.UserId, u.Username, u.FullName, u.Role.ToString(), u.MustChangePassword, u.TwoFactorEnabled);
 
     public async Task<ServiceResult<bool>> ChangePasswordAsync(
         int userId, string? currentPassword, string? newPassword, CancellationToken ct = default)
@@ -178,6 +241,7 @@ public class AuthService : IAuthService
             return ServiceResult<bool>.Fail(ErrorKind.Invalid, error, "NewPassword");
 
         user.PasswordHash = PasswordHasher.Hash(newPassword!);
+        user.MustChangePassword = false;
         var now = Now;
         await RevokeAllAsync(userId, now, ct);
         _db.AuditLogs.Add(new AuditLog { UserId = userId, Action = "Password changed", CreatedAt = now });

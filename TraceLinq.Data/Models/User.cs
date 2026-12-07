@@ -27,6 +27,11 @@ public class User
     // enrolment started, not that 2FA is required at login.
     public bool TwoFactorEnabled { get; set; } = false;
 
+    // Set when an admin creates the account or resets its password: the account's current
+    // password is one only the admin and the holder are meant to know about briefly, so the
+    // holder must replace it with one of their own before using anything else.
+    public bool MustChangePassword { get; set; } = false;
+
     public int FailedLoginAttempts { get; set; } = 0;
 
     public DateTime? LockoutEnd { get; set; }

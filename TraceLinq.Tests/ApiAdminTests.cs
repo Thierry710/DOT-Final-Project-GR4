@@ -47,6 +47,15 @@ public class ApiAdminTests : IClassFixture<ApiFactory>
         return client;
     }
 
+    // A freshly admin-created account must change its password before it can do anything else
+    // (docs/AUDIT.md B7); tests that only care about what happens afterwards clear it first.
+    private static async Task ChangePasswordAsync(HttpClient client, string current, string next)
+    {
+        var response = await client.PostAsJsonAsync("/api/auth/change-password",
+            new ChangePasswordRequest { CurrentPassword = current, NewPassword = next });
+        response.EnsureSuccessStatusCode();
+    }
+
     // ---------- who can manage accounts ----------
 
     [Theory]
@@ -87,16 +96,22 @@ public class ApiAdminTests : IClassFixture<ApiFactory>
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var raw = await response.Content.ReadAsStringAsync();
-        Assert.DoesNotContain("assword", raw);
-        Assert.DoesNotContain("twoFactor", raw);
+        Assert.DoesNotContain("passwordHash", raw, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("twoFactorSecret", raw, StringComparison.OrdinalIgnoreCase);
         var user = System.Text.Json.JsonSerializer.Deserialize<UserAdminDto>(raw, Json.Options)!;
         Assert.Equal(UserRole.Client, user.Role);
         Assert.True(user.IsActive);
         Assert.Equal("New Client", user.FullName);
+        Assert.True(user.MustChangePassword);
 
-        // They can sign in straight away, and the client role works.
+        // They can sign in straight away, but nothing else works until they change the password
+        // the admin set for them.
         var asNew = await LoginAsClientAsync(username);
-        Assert.Equal(HttpStatusCode.OK, (await asNew.GetAsync("/api/orders")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await asNew.GetAsync("/api/orders")).StatusCode);
+
+        await ChangePasswordAsync(asNew, GoodPassword, "NewSecret456");
+        var afterChange = await LoginAsClientAsync(username, "NewSecret456");
+        Assert.Equal(HttpStatusCode.OK, (await afterChange.GetAsync("/api/orders")).StatusCode);
     }
 
     [Fact]
@@ -143,7 +158,7 @@ public class ApiAdminTests : IClassFixture<ApiFactory>
 
         var all = await admin.GetAsync("/api/users?pageSize=100");
         var raw = await all.Content.ReadAsStringAsync();
-        Assert.DoesNotContain("assword", raw);
+        Assert.DoesNotContain("passwordHash", raw, StringComparison.OrdinalIgnoreCase);
         var list = System.Text.Json.JsonSerializer.Deserialize<PagedResult<UserAdminDto>>(raw, Json.Options)!;
         Assert.Contains(list.Items, u => u.Username == "admin");
 
@@ -167,7 +182,9 @@ public class ApiAdminTests : IClassFixture<ApiFactory>
     {
         var admin = await _factory.ClientForAsync("admin");
         var user = await CreateUserAsync(admin, UserRole.Producer);
-        var asUser = await LoginAsClientAsync(user.Username);
+        var freshLogin = await LoginAsClientAsync(user.Username);
+        await ChangePasswordAsync(freshLogin, GoodPassword, "NewSecret456");
+        var asUser = await LoginAsClientAsync(user.Username, "NewSecret456");
         Assert.Equal(HttpStatusCode.OK, (await asUser.GetAsync("/api/batches")).StatusCode);
 
         var response = await admin.PostAsync($"/api/users/{user.UserId}/deactivate", null);
@@ -179,12 +196,12 @@ public class ApiAdminTests : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.Unauthorized, (await asUser.GetAsync("/api/auth/me")).StatusCode);
         // And they cannot sign in again.
         var login = await _factory.CreateClient().PostAsJsonAsync("/api/auth/login",
-            new LoginRequest { Username = user.Username, Password = GoodPassword });
+            new LoginRequest { Username = user.Username, Password = "NewSecret456" });
         Assert.Equal(HttpStatusCode.Unauthorized, login.StatusCode);
 
         // Re-activating brings them back (with a fresh sign-in).
         Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/users/{user.UserId}/activate", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await (await LoginAsClientAsync(user.Username)).GetAsync("/api/batches")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await (await LoginAsClientAsync(user.Username, "NewSecret456")).GetAsync("/api/batches")).StatusCode);
     }
 
     [Fact]

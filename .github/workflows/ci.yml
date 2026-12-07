@@ -56,27 +56,32 @@ jobs:
             --project TraceLinq.Data --startup-project TraceLinq.Api \
             --output migrations.sql
 
-  # Only after a merge to main. Deployment is not set up yet; this keeps the build outputs.
-  publish:
+  # Only after a merge to main. Pulls the new code on the VPS and rebuilds the stack there
+  # (docker compose builds from source, so there is no build artifact to hand it here). The VPS
+  # clone already has its own deploy/vps/.env (DB password etc.).
+  deploy:
     needs: build-test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-dotnet@v4
+      - name: SSH deploy
+        uses: appleboy/ssh-action@v1.0.3
         with:
-          dotnet-version: 10.0.x
-
-      - name: Publish API
-        run: dotnet publish TraceLinq.Api -c Release -o out/api
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tracelinq-${{ github.sha }}
-          path: out/
-          retention-days: 14
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            set -e
+            cd /opt/tracelinq
+            git fetch origin main
+            git checkout main
+            git reset --hard origin/main
+            cd deploy/vps
+            docker compose up -d --build
+            docker compose ps
 
 # Secrets: when a deployed environment exists, add the connection string and the JWT key as
 # GitHub Actions secrets (Jwt__PrivateKeyPem, ConnectionStrings__DefaultConnection).
 # Never put them in this file or in appsettings.json.
+# The deploy job above needs its own secrets: VPS_HOST, VPS_USER, VPS_SSH_KEY (private key for
+# a deploy user on the box - the matching public key goes in that user's ~/.ssh/authorized_keys).

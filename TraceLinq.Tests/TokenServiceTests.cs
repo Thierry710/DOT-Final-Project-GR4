@@ -19,6 +19,7 @@ public class TokenServiceTests
     }
 
     private static readonly User Producer = new() { UserId = 7, Username = "p", Role = UserRole.Producer };
+    private static readonly User ProducerMustChangePassword = new() { UserId = 7, Username = "p", Role = UserRole.Producer, MustChangePassword = true };
 
     private static TokenValidationParameters Validation(SigningKeys keys) => new()
     {
@@ -69,5 +70,25 @@ public class TokenServiceTests
     public void Missing_key_outside_development_is_an_error()
     {
         Assert.Throws<InvalidOperationException>(() => SigningKeys.Create(new JwtOptions(), isDevelopment: false));
+    }
+
+    [Fact]
+    public void A_user_who_must_change_their_password_gets_the_pwd_change_claim()
+    {
+        var (service, _) = Create();
+        var (token, _) = service.CreateAccessToken(ProducerMustChangePassword);
+
+        var jwt = new JwtSecurityTokenHandler().ReadJwtToken(token);
+        Assert.Equal("1", jwt.Claims.Single(c => c.Type == "pwd_change").Value);
+    }
+
+    [Fact]
+    public void A_user_who_does_not_need_to_change_their_password_gets_no_claim_at_all()
+    {
+        var (service, _) = Create();
+        var (token, _) = service.CreateAccessToken(Producer);
+
+        var jwt = new JwtSecurityTokenHandler().ReadJwtToken(token);
+        Assert.DoesNotContain(jwt.Claims, c => c.Type == "pwd_change");
     }
 }

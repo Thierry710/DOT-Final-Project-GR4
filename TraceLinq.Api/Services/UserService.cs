@@ -66,7 +66,7 @@ public partial class UserService : IUserService
             .OrderBy(u => u.Username)
             .Skip((page - 1) * pageSize).Take(pageSize)
             .Select(u => new UserAdminDto(u.UserId, u.Username, u.FullName, u.Role, u.IsActive,
-                u.LockoutEnd != null && u.LockoutEnd > now, u.CreatedAt))
+                u.LockoutEnd != null && u.LockoutEnd > now, u.CreatedAt, u.MustChangePassword, u.TwoFactorEnabled))
             .ToListAsync(ct);
 
         return new PagedResult<UserAdminDto>(items, page, pageSize, total);
@@ -111,6 +111,9 @@ public partial class UserService : IUserService
             PasswordHash = PasswordHasher.Hash(request.Password!),
             Role = request.Role.Value,
             IsActive = true,
+            // The admin picked this password and will hand it to the holder directly; it must not
+            // be the one they keep using (see docs/AUDIT.md B7).
+            MustChangePassword = true,
             CreatedAt = Now
         };
         _db.Users.Add(user);
@@ -201,6 +204,7 @@ public partial class UserService : IUserService
 
         var temporary = GenerateTemporaryPassword();
         user.PasswordHash = PasswordHasher.Hash(temporary);
+        user.MustChangePassword = true;
         _db.AuditLogs.Add(new AuditLog
         {
             UserId = adminId,
@@ -299,7 +303,7 @@ public partial class UserService : IUserService
     }
 
     private UserAdminDto ToDto(User u) => new(u.UserId, u.Username, u.FullName, u.Role, u.IsActive,
-        u.LockoutEnd != null && u.LockoutEnd > Now, u.CreatedAt);
+        u.LockoutEnd != null && u.LockoutEnd > Now, u.CreatedAt, u.MustChangePassword, u.TwoFactorEnabled);
 
     private static ServiceResult<UserAdminDto> Fail(ErrorKind kind, string error, string? field = null) =>
         ServiceResult<UserAdminDto>.Fail(kind, error, field);

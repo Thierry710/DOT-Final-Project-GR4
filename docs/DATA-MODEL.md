@@ -27,6 +27,7 @@ cascade deletes).
 | `IsActive` | `bool` | Default `true`; DB default `1`, `ValueGeneratedNever()` so an explicit `false` is always sent |
 | `TwoFactorSecret` | `string?` | Max 500. Encrypted at rest by the application before being persisted (comment in code; not an EF-level concern) |
 | `TwoFactorEnabled` | `bool` | Default `false`. Set `true` only once the user verifies their first TOTP code — a non-null `TwoFactorSecret` alone means enrolment started, not that 2FA is required at login |
+| `MustChangePassword` | `bool` | Default `false`. Set `true` when an admin creates the account or resets its password; cleared the next time the holder changes their own password. Enforced server-side by a global action filter (every endpoint except `change-password` and `me` returns `403` while this is `true`), and surfaced to the client as a `pwd_change` JWT claim |
 | `FailedLoginAttempts` | `int` | Default `0` (CLR default, not a DB default) |
 | `LockoutEnd` | `DateTime?` | `datetime` |
 | `CreatedAt` | `DateTime` | `datetime`, DB default `GETDATE()` |
@@ -181,6 +182,22 @@ Relationship: `User` (nullable).
 | `RevokedAt` | `DateTime?` | `datetime`, nullable |
 
 Relationship: `User` (required, many RefreshTokens → one User).
+
+### MfaChallenge
+
+A short-lived, single-use ticket issued by `POST /api/auth/login` when the
+account has two-factor on, redeemed by `POST /api/auth/login/2fa`. Mirrors
+`RefreshToken`'s hashed-token shape rather than being a second JWT type.
+
+| Field | Type | Notes |
+|---|---|---|
+| `ChallengeId` | `int` | Primary key |
+| `UserId` | `int` | FK → `User` |
+| `TokenHash` | `string` | Required, max 200 |
+| `ExpiresAt` | `DateTime` | `datetime`, 5 minutes after creation |
+| `CreatedAt` | `DateTime` | `datetime`, DB default `GETDATE()` |
+
+Relationship: `User` (required, `DeleteBehavior.Restrict`). Indexed on `UserId`.
 
 ### Location
 

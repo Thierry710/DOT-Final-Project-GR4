@@ -1,11 +1,11 @@
 /* ===== 4. ROLE RULES: menu links per role, and the batch steps each role may do ===== */
 // [route, label, icon]. The server is the real check; this only decides what to show.
 const MENU = {
-  client:[["overview","Overview","home"],["orders","My orders","orders"],["place","Place an order","plus"],["track","Track a batch","qr"]],
-  producer:[["overview","Overview","home"],["orders","Open orders","orders"],["batches","My batches","bean"],["track","Track a batch","qr"]],
-  inspector:[["overview","Overview","home"],["queue","Sorting queue","check"],["batches","All batches","bean"],["track","Track a batch","qr"]],
-  warehouse:[["overview","Overview","home"],["stages","Stage updates","truck"],["batches","All batches","bean"],["track","Track a batch","qr"]],
-  admin:[["overview","Overview","home"],["orders","All orders","orders"],["batches","All batches","bean"],["users","Users","users"],["audit","Audit log","shield"],["track","Track a batch","qr"]]
+  client:[["overview","Overview","home"],["orders","My orders","orders"],["place","Place an order","plus"],["track","Track a batch","qr"],["security","Security","lock"]],
+  producer:[["overview","Overview","home"],["orders","Open orders","orders"],["batches","My batches","bean"],["track","Track a batch","qr"],["security","Security","lock"]],
+  inspector:[["overview","Overview","home"],["queue","Sorting queue","check"],["batches","All batches","bean"],["track","Track a batch","qr"],["security","Security","lock"]],
+  warehouse:[["overview","Overview","home"],["stages","Stage updates","truck"],["batches","All batches","bean"],["track","Track a batch","qr"],["security","Security","lock"]],
+  admin:[["overview","Overview","home"],["orders","All orders","orders"],["batches","All batches","bean"],["users","Users","users"],["audit","Audit log","shield"],["track","Track a batch","qr"],["security","Security","lock"]]
 };
 const STAFF = ["admin","producer","inspector","warehouse"];
 const allowed = (role, route) => !!MENU[role] && (MENU[role].some(m => m[0] === route) ||

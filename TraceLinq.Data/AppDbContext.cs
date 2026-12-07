@@ -20,6 +20,7 @@ public class AppDbContext : DbContext
     public DbSet<StageEvent> StageEvents => Set<StageEvent>();
     public DbSet<Document> Documents => Set<Document>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<MfaChallenge> MfaChallenges => Set<MfaChallenge>();
 
     // StageEvent and AuditLog are append-only: nothing in this codebase exposes an
     // Update/Delete for them, and we enforce that at the DbContext level too.
@@ -183,6 +184,17 @@ public class AppDbContext : DbContext
             e.Property(x => x.CreatedAt).HasColumnType("datetime").HasDefaultValueSql("GETDATE()");
             e.Property(x => x.RevokedAt).HasColumnType("datetime");
             e.HasOne(x => x.User).WithMany(u => u.RefreshTokens)
+                .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<MfaChallenge>(e =>
+        {
+            e.ToTable("MfaChallenges");
+            e.HasKey(x => x.ChallengeId);
+            e.Property(x => x.TokenHash).HasMaxLength(200);
+            e.Property(x => x.ExpiresAt).HasColumnType("datetime");
+            e.Property(x => x.CreatedAt).HasColumnType("datetime").HasDefaultValueSql("GETDATE()");
+            e.HasOne(x => x.User).WithMany()
                 .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
         });
     }
