@@ -483,3 +483,7 @@ $RECYCLE.BIN/
 
 # Local secrets
 appsettings.Development.json
+
+# Local deploy secrets
+deploy/vps/.env
+deploy/vps/certs/

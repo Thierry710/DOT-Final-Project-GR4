@@ -5,6 +5,6 @@
 // The API must also list this app's exact origin in Cors:AllowedOrigins (for example http://localhost:5500).
 // Deployed: set this to the API's https:// address (same site as the front end) and put the same host in
 // deploy/security-headers.conf (connect-src).
-const API_BASE = "http://localhost:5295";
+const API_BASE = "";
 // The sample logins (README) exist in Development only, so the login screen offers them only when opened from localhost.
 const SHOW_DEMO_LOGINS = typeof location !== "undefined" && ["localhost", "127.0.0.1"].includes(location.hostname);
