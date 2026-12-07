@@ -1,9 +1,11 @@
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using TraceLinq.Api.Json;
 using TraceLinq.Api.Options;
 using TraceLinq.Api.Services;
 using TraceLinq.Data;
@@ -12,7 +14,12 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers(o => o.Filters.Add<MustChangePasswordFilter>())
     // Enums travel as names ("Passed", "InStorage"), not numbers.
-    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+    .AddJsonOptions(o =>
+    {
+        o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+        // Timestamps are UTC; always send them with the Z so a browser converts them correctly.
+        o.JsonSerializerOptions.Converters.Add(new UtcDateTimeConverter());
+    });
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(o =>
 {
@@ -90,6 +97,7 @@ builder.Services.AddRateLimiter(o =>
     AddPerIpPolicy(RateLimitPolicies.Login, rateLimit.LoginPermitLimit);
     AddPerIpPolicy(RateLimitPolicies.PublicTrace, rateLimit.TracePermitLimit);
     AddPerIpPolicy(RateLimitPolicies.Refresh, rateLimit.RefreshPermitLimit);
+    AddPerIpPolicy(RateLimitPolicies.ChangePassword, rateLimit.ChangePasswordPermitLimit);
 });
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -164,6 +172,29 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
+// Behind our own nginx (TLS terminates there, traffic to this container is plain HTTP on the
+// docker network), so trust its X-Forwarded-* headers; otherwise UseHttpsRedirection below would
+// see every request as http and redirect-loop. The docker network is internal and single-host,
+// so trusting it entirely (rather than naming nginx's container IP) is fine here.
+// Only a proxy on a private network may set them: anyone else could otherwise claim any client address
+// and so dodge the per-address rate limits. ForwardedHeaders:TrustedNetworks (CIDR ranges) overrides the list.
+var forwardedHeaders = new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+    ForwardLimit = 1
+};
+forwardedHeaders.KnownIPNetworks.Clear();
+forwardedHeaders.KnownProxies.Clear();
+var trusted = app.Configuration.GetSection("ForwardedHeaders:TrustedNetworks").Get<string[]>()
+    ?? new[] { "127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7" };
+foreach (var range in trusted)
+{
+    if (!System.Net.IPNetwork.TryParse(range, out var network))
+        throw new InvalidOperationException("ForwardedHeaders:TrustedNetworks has an invalid range: '" + range + "'.");
+    forwardedHeaders.KnownIPNetworks.Add(network);
+}
+app.UseForwardedHeaders(forwardedHeaders);
+
 // Development only: create/upgrade the local database and add the sample users.
 // Other environments apply migrations deliberately (see the CI migration script).
 if (app.Environment.IsDevelopment())
@@ -171,7 +202,8 @@ if (app.Environment.IsDevelopment())
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     db.Database.Migrate();
-    TraceLinq.Data.Seeding.DbSeeder.Seed(db);
+    // Seed:Password lets a demo that is reachable from the internet use its own password instead of the well-known one.
+    TraceLinq.Data.Seeding.DbSeeder.Seed(db, app.Configuration["Seed:Password"]);
 }
 
 if (app.Environment.IsDevelopment())

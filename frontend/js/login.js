@@ -68,5 +68,5 @@ function start() {
 }
 async function logout() {
   try { await api.logout(); } catch (e) { /* the screen still signs out even if the server could not be reached */ }
-  session = null; showLanding();
+  endSession(); showLanding();
 }

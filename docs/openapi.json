@@ -485,7 +485,7 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Changes the signed-in user's own password. Every other session's refresh token is\r\nrevoked, but this device gets a fresh access token and refresh cookie in the same\r\nresponse, so it is not left holding an old token that still demands a password change.",
+        "summary": "Changes the signed-in user's own password. Every other session's refresh token is\r\nrevoked, but this device gets a fresh access token and refresh cookie in the same\r\nresponse, so it is not left holding an old token that still demands a password change.\r\nA wrong current password counts toward the same lockout as a wrong login password, and the\r\nendpoint is rate limited.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -527,7 +527,7 @@
             }
           },
           "400": {
-            "description": "The current password is wrong, or the new one does not meet the rules.",
+            "description": "The current password is wrong, the account is locked, or the new password does not meet the rules.",
             "content": {
               "text/plain": {
                 "schema": {
@@ -545,6 +545,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too many attempts from this address. See the Retry-After header."
           }
         }
       }

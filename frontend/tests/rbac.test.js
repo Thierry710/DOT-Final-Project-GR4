@@ -1,4 +1,5 @@
 // Tests for the role menu, the batch statuses, and each step's API call (checked against the OpenAPI spec). Run with: npm test
+process.env.TZ = "Africa/Kigali";   // timestamps arrive in UTC and are shown in local time; pin the zone so this runs the same everywhere
 const test = require("node:test"), assert = require("node:assert"), vm = require("node:vm"), {load, jwt} = require("./helpers");
 const ok = (body, status = 200) => ({status, body});
 const l = load({}), ev = code => JSON.parse(vm.runInContext(`JSON.stringify(${code})`, l.ctx));
@@ -102,7 +103,7 @@ test("order detail is turned into batches with timelines; list reads the paged {
     "GET /api/orders?pageSize=100":ok({items:[{orderId:12, variety:"Typica", quantity:100, unit:"kg", status:"Open", batchCount:0}], page:1, pageSize:100, totalCount:1})});
   await run(`await api.login("c", "x")`);
   const o = JSON.parse(await run(`return JSON.stringify(await api.order(12))`));
-  assert.deepStrictEqual([o.id, o.requestedDate, o.batches[0].code, o.batches[0].history[0]], ["12", "2026-12-30", "BT-1", {stage:"Harvested", at:"2026-11-30", time:"08:00"}]);
+  assert.deepStrictEqual([o.id, o.requestedDate, o.batches[0].code, o.batches[0].history[0]], ["12", "2026-12-30", "BT-1", {stage:"Harvested", at:"2026-11-30", time:"10:00"}]);
   assert.strictEqual(await run(`return (await api.orders())[0].batchCount`), 0);
 });
 test("client can cancel an order and confirm delivery through the order endpoints", async () => {
