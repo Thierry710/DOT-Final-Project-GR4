@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using TraceLinq.Api.Json;
 using TraceLinq.Api.Options;
 using TraceLinq.Api.Services;
 using TraceLinq.Data;
@@ -12,7 +13,12 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers()
     // Enums travel as names ("Passed", "InStorage"), not numbers.
-    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+    .AddJsonOptions(o =>
+    {
+        o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+        // Timestamps are UTC; always send them with the Z so a browser converts them correctly.
+        o.JsonSerializerOptions.Converters.Add(new UtcDateTimeConverter());
+    });
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(o =>
 {
@@ -85,6 +91,7 @@ builder.Services.AddRateLimiter(o =>
     AddPerIpPolicy(RateLimitPolicies.Login, rateLimit.LoginPermitLimit);
     AddPerIpPolicy(RateLimitPolicies.PublicTrace, rateLimit.TracePermitLimit);
     AddPerIpPolicy(RateLimitPolicies.Refresh, rateLimit.RefreshPermitLimit);
+    AddPerIpPolicy(RateLimitPolicies.ChangePassword, rateLimit.ChangePasswordPermitLimit);
 });
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)

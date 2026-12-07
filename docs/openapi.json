@@ -262,7 +262,7 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Changes the signed-in user's own password. Every refresh token (every other session)\r\nis revoked, so this device stays signed in but all others must log in again.",
+        "summary": "Changes the signed-in user's own password. Every refresh token is revoked, this device's\r\nincluded: the current access token keeps working until it expires (15 minutes), then the\r\nuser must sign in again with the new password. The client should sign the user out right away.\r\nA wrong current password counts toward the same lockout as a wrong login password, and the\r\nendpoint is rate limited.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -287,7 +287,7 @@
             "description": "No Content"
           },
           "400": {
-            "description": "The current password is wrong, or the new one does not meet the rules.",
+            "description": "The current password is wrong, the account is locked, or the new password does not meet the rules.",
             "content": {
               "text/plain": {
                 "schema": {
@@ -305,6 +305,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too many attempts from this address. See the Retry-After header."
           }
         }
       }

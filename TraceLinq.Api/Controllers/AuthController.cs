@@ -83,12 +83,17 @@ public class AuthController : ControllerBase
     }
 
     /// <summary>
-    /// Changes the signed-in user's own password. Every refresh token (every other session)
-    /// is revoked, so this device stays signed in but all others must log in again.
+    /// Changes the signed-in user's own password. Every refresh token is revoked, this device's
+    /// included: the current access token keeps working until it expires (15 minutes), then the
+    /// user must sign in again with the new password. The client should sign the user out right away.
+    /// A wrong current password counts toward the same lockout as a wrong login password, and the
+    /// endpoint is rate limited.
     /// </summary>
-    /// <response code="400">The current password is wrong, or the new one does not meet the rules.</response>
+    /// <response code="400">The current password is wrong, the account is locked, or the new password does not meet the rules.</response>
+    /// <response code="429">Too many attempts from this address. See the Retry-After header.</response>
     [HttpPost("change-password")]
     [Authorize]
+    [EnableRateLimiting(RateLimitPolicies.ChangePassword)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> ChangePassword(ChangePasswordRequest request, CancellationToken ct)

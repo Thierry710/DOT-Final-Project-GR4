@@ -52,9 +52,22 @@ async function http(method, path, body, {auth = "required", retry = true} = {}) 
 
 /* ---- Server JSON -> the shapes the pages use ---- */
 const asList = r => Array.isArray(r) ? r : (r && r.items) || [];
-const dateOnly = v => String(v || "").slice(0, 10);
-// The server sends times without a time zone (its own local time). "2026-12-06T19:19:25.3" -> "2026-12-06 19:19"
-const timeOf = v => /T(\d\d:\d\d)/.test(String(v || "")) ? String(v).match(/T(\d\d:\d\d)/)[1] : "";
+// Timestamps (createdAt, occurredAt, storedAt ...) arrive in UTC with a Z, e.g. "2026-12-06T17:19:25.3Z". They are shown in the
+// viewer’s own time zone. Plain dates ("2026-12-06", harvestDate, requestedDate) have no time and are never shifted.
+const isStamp = v => /T\d\d:\d\d.*(Z|[+-]\d\d:\d\d)$/.test(v);
+const pad2 = n => String(n).padStart(2, "0");
+const dateOnly = v => {
+  const s = String(v || "");
+  if (isStamp(s)) { const d = new Date(s); if (!isNaN(d)) return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; }
+  return s.slice(0, 10);
+};
+// "2026-12-06T17:19:25.3Z" -> "19:19" in a UTC+2 browser. Empty for a plain date.
+const timeOf = v => {
+  const s = String(v || "");
+  if (!isStamp(s)) return "";
+  const d = new Date(s);
+  return isNaN(d) ? "" : `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
 const toEvents = list => (list || []).map(h => ({stage:h.status, at:dateOnly(h.occurredAt), time:timeOf(h.occurredAt)}));
 const toOrder = o => ({id:String(o.orderId), variety:o.variety, quantity:o.quantity, unit:o.unit || "kg", requestedDate:dateOnly(o.requestedDate),
   status:o.status, batchCount:o.batchCount ?? (o.batches ? o.batches.length : 0), client:o.clientName || "", clientId:o.clientId,
