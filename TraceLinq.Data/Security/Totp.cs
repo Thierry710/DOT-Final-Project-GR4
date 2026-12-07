@@ -26,6 +26,14 @@ public static class Totp
         + "&algorithm=SHA1&digits=" + DigitCount + "&period=" + StepSeconds;
 
     /// <summary>
+    /// The exact code for this instant's 30-second step, the same thing an authenticator app would
+    /// be showing right now. No tolerance window - for tests and for anything that needs the single
+    /// current code rather than checking one a user typed in.
+    /// </summary>
+    public static string CurrentCode(string base32Secret, DateTimeOffset at) =>
+        ComputeCode(Base32Decode(base32Secret), at.ToUnixTimeSeconds() / StepSeconds);
+
+    /// <summary>
     /// True if <paramref name="code"/> is valid for the current 30-second step, the one before, or
     /// the one after (tolerates ordinary clock drift between the phone and the server).
     /// </summary>
