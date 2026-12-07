@@ -1,7 +1,7 @@
 /* ===== 5b. INTRODUCTION PAGE: shown before the login ===== */
-const brandRing = (cls = "") => `<svg class="ring-mark ${cls}" viewBox="0 0 140 140" role="img" aria-label="Good coffee. Pure moments."><defs><path id="ringpath" d="M70 70m-52 0a52 52 0 1 1 104 0a52 52 0 1 1-104 0"/></defs>
+const brandRing = (cls = "") => `<svg class="ring-mark ${cls}" viewBox="0 0 140 140" role="img" aria-label="Know every step. Trace every batch."><defs><path id="ringpath" d="M70 70m-52 0a52 52 0 1 1 104 0a52 52 0 1 1-104 0"/></defs>
   <circle cx="70" cy="70" r="66" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="70" cy="70" r="40" fill="none" stroke="currentColor" stroke-width=".6" opacity=".5"/>
-  <text font-size="10.5" letter-spacing="3.2" font-weight="500" fill="currentColor"><textPath href="#ringpath" startOffset="2">GOOD COFFEE · PURE MOMENTS · </textPath></text>
+  <text font-size="10.5" letter-spacing="3.2" font-weight="500" fill="currentColor"><textPath href="#ringpath" startOffset="2">KNOW EVERY STEP · TRACE EVERY BATCH · </textPath></text>
   <g transform="translate(58 50) scale(.6)">${beanMark().replace(/<\/?svg[^>]*>/g, "")}</g></svg>`;
 
 // The picture on the right of the first screen: a kraft bag, a cup, loose beans and a branch, drawn as SVG (no image files to load).
@@ -35,7 +35,7 @@ const heroScene = () => `<svg class="scene" viewBox="0 0 640 560" role="img" ari
     <rect x="416" y="276" width="136" height="30" rx="7" fill="#2b1f1a"/><rect x="426" y="262" width="116" height="18" rx="6" fill="#3a2a22"/><rect x="432" y="258" width="104" height="6" rx="3" fill="#1d1511"/>
     <g transform="translate(458 328)">${beanMark().replace(/<svg[^>]*>/, '<svg width="26" height="36" viewBox="0 0 40 56">')}
       <text x="26" y="62" text-anchor="middle" font-size="11" font-weight="600" letter-spacing="2" fill="#2b1f1a">TRACE</text><text x="26" y="75" text-anchor="middle" font-size="6" letter-spacing="3.5" fill="#2b1f1a">LINQ</text>
-      <text x="26" y="100" text-anchor="middle" font-size="5.6" letter-spacing="1" fill="#6c5b50">GOOD COFFEE.</text><text x="26" y="108" text-anchor="middle" font-size="5.6" letter-spacing="1" fill="#6c5b50">PURE MOMENTS.</text></g>
+      <text x="26" y="100" text-anchor="middle" font-size="5.6" letter-spacing="1" fill="#6c5b50">KNOW EVERY STEP.</text><text x="26" y="108" text-anchor="middle" font-size="5.6" letter-spacing="1" fill="#6c5b50">TRACE EVERY BATCH.</text></g>
   </g>
   ${[[446, 492, 24], [470, 500, -30], [494, 490, 50], [520, 500, 10], [160, 500, 15], [190, 494, -40], [140, 488, 60]].map(([x, y, r], i) => `<g class="float ${i % 2 ? "b" : ""}" style="transform-origin:${x}px ${y}px"><ellipse cx="${x}" cy="${y}" rx="9" ry="6.2" fill="#3b2a21" transform="rotate(${r} ${x} ${y})"/><path d="M${x - 8} ${y}q8 -4 16 0" stroke="#8a6a52" stroke-width="1.2" fill="none" transform="rotate(${r} ${x} ${y})"/></g>`).join("")}
 </svg>`;
@@ -64,7 +64,7 @@ function showLanding(focus) {
   <section class="hero"><div class="wrap">
     <div>
       <div class="eyebrow rule reveal-a">${esc(PRODUCT)}</div>
-      <h1 class="reveal-a">Good Coffee.<br>Pure Moments.</h1>
+      <h1 class="reveal-a">Know Every Step.<br>Trace Every Batch.</h1>
       <p class="lead reveal-a">Follow every bag of coffee from the farm to the customer. Producers, inspectors, warehouses and clients all work from one clear, honest record.</p>
       <div class="points reveal-a">
         <div class="point"><span class="pi">${icon("bean")}</span><b>Every step logged</b>Ten stages, each with a date and time.</div>
