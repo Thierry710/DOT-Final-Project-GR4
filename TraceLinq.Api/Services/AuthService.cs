@@ -90,27 +90,7 @@ public class AuthService : IAuthService
 
         if (!passwordOk)
         {
-            user.FailedLoginAttempts++;
-            if (user.FailedLoginAttempts >= MaxFailedAttempts)
-            {
-                user.LockoutEnd = now.AddMinutes(LockoutMinutes);
-                user.FailedLoginAttempts = 0;
-                _db.AuditLogs.Add(new AuditLog
-                {
-                    UserId = user.UserId,
-                    Action = "Account locked for " + LockoutMinutes + " minutes after " + MaxFailedAttempts + " failed logins",
-                    CreatedAt = now
-                });
-            }
-            else
-            {
-                _db.AuditLogs.Add(new AuditLog
-                {
-                    UserId = user.UserId,
-                    Action = "Failed login attempt " + user.FailedLoginAttempts + " of " + MaxFailedAttempts,
-                    CreatedAt = now
-                });
-            }
+            RegisterFailedAttempt(user, now, "login");
             await _db.SaveChangesAsync(ct);
             return null;
         }
@@ -233,8 +213,21 @@ public class AuthService : IAuthService
         if (user is null)
             return ServiceResult<bool>.Fail(ErrorKind.NotFound, "User not found.");
 
+        var now = Now;
+
+        // A locked account cannot be used to guess the password through this endpoint either. The
+        // access token outlives the lockout, so it has to be checked here.
+        if (user.LockoutEnd != null && user.LockoutEnd > now)
+            return ServiceResult<bool>.Fail(ErrorKind.Invalid,
+                "Too many wrong passwords. Try again in " + Math.Ceiling((user.LockoutEnd.Value - now).TotalMinutes) + " minute(s).",
+                "CurrentPassword");
+
         if (!PasswordHasher.Verify(currentPassword ?? "", user.PasswordHash))
+        {
+            RegisterFailedAttempt(user, now, "password change");
+            await _db.SaveChangesAsync(ct);
             return ServiceResult<bool>.Fail(ErrorKind.Invalid, "Current password is wrong.", "CurrentPassword");
+        }
 
         var error = UserService.CheckPassword(newPassword);
         if (error != null)
@@ -242,7 +235,7 @@ public class AuthService : IAuthService
 
         user.PasswordHash = PasswordHasher.Hash(newPassword!);
         user.MustChangePassword = false;
-        var now = Now;
+        user.FailedLoginAttempts = 0;
         await RevokeAllAsync(userId, now, ct);
         _db.AuditLogs.Add(new AuditLog { UserId = userId, Action = "Password changed", CreatedAt = now });
         await _db.SaveChangesAsync(ct);
@@ -251,6 +244,33 @@ public class AuthService : IAuthService
     }
 
     // ---------- helpers ----------
+
+    // Counts one wrong password (at login or when changing it), locking the account at the limit.
+    // Added to the context; the caller saves.
+    private void RegisterFailedAttempt(User user, DateTime now, string what)
+    {
+        user.FailedLoginAttempts++;
+        if (user.FailedLoginAttempts >= MaxFailedAttempts)
+        {
+            user.LockoutEnd = now.AddMinutes(LockoutMinutes);
+            user.FailedLoginAttempts = 0;
+            _db.AuditLogs.Add(new AuditLog
+            {
+                UserId = user.UserId,
+                Action = "Account locked for " + LockoutMinutes + " minutes after " + MaxFailedAttempts + " failed attempts (" + what + ")",
+                CreatedAt = now
+            });
+        }
+        else
+        {
+            _db.AuditLogs.Add(new AuditLog
+            {
+                UserId = user.UserId,
+                Action = "Failed " + what + " attempt " + user.FailedLoginAttempts + " of " + MaxFailedAttempts,
+                CreatedAt = now
+            });
+        }
+    }
 
     // Creates the access token and a new refresh token (saved with the next SaveChanges).
     private AuthResult IssueTokens(User user, DateTime now)
