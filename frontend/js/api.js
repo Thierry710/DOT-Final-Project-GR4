@@ -17,7 +17,9 @@ const EP = {
   step: (id, action) => `/api/batches/${encodeURIComponent(id)}/${action}`,
   trace: id => `/api/trace/${encodeURIComponent(id)}`,
   userActive: (id, on) => `/api/users/${encodeURIComponent(id)}/${on ? "activate" : "deactivate"}`,
-  userRole: id => `/api/users/${encodeURIComponent(id)}/role`
+  userRole: id => `/api/users/${encodeURIComponent(id)}/role`,
+  userResetPassword: id => `/api/users/${encodeURIComponent(id)}/reset-password`,
+  userUnlock: id => `/api/users/${encodeURIComponent(id)}/unlock`
 };
 
 class ApiError extends Error { constructor(message, status) { super(message); this.status = status; } }
@@ -72,7 +74,7 @@ const toBatchDetail = b => ({...toBatch(b),
 // The public QR lookup. The server also sends the storage location; it is deliberately NOT carried into the page.
 const toTrace = t => ({id:t.batchId, variety:t.variety, weight:t.quantity, unit:t.unit || "kg", origin:t.originLocation || "", harvestDate:dateOnly(t.harvestDate),
   stage:t.status, quality:t.qualityResult || "", checkedAt:dateOnly(t.checkedAt), history:toEvents(t.timeline)});
-const toUser = u => ({id:u.userId, username:u.username, name:u.fullName || "", role:String(u.role || "").toLowerCase(), active:u.isActive !== false, createdAt:dateOnly(u.createdAt)});
+const toUser = u => ({id:u.userId, username:u.username, name:u.fullName || "", role:String(u.role || "").toLowerCase(), active:u.isActive !== false, locked:!!u.isLocked, createdAt:dateOnly(u.createdAt)});
 
 // The API pages its lists (at most 100 per page). Read every page so nothing is silently cut off.
 async function listAll(path) {
@@ -162,6 +164,8 @@ const api = {
     return http("POST", EP.userBase, {username, fullName, password, role:roleName(role)});
   },
   setUserActive: (id, on) => http("POST", EP.userActive(id, on)),
+  resetPassword: id => http("POST", EP.userResetPassword(id)),
+  unlockUser: id => http("POST", EP.userUnlock(id)),
   changeRole(id, role) {
     if (!ROLES.includes(role)) throw new ApiError("Please choose a role.", 400);
     return http("PUT", EP.userRole(id), {role:roleName(role)});

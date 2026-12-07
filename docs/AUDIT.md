@@ -88,3 +88,14 @@ Suggested fix: decide what a consumer should see. At minimum drop `storageLocati
 - No backend edits. B1 to B11 are yours to decide.
 - No 2FA screen. The backend has no endpoints for it (B7); a screen would be fake.
 - No change-password or unlock screens, for the same reason.
+
+## Status update (since this audit)
+
+**B7 is resolved.** The backend now has `change-password`, 2FA (`setup`/`enable`/`disable`/
+`login/2fa`) and `unlock` endpoints, and the frontend has screens for all of them (forced
+password change on first login, a Security page for 2FA, admin reset-password and unlock
+from the Users page).
+See [USER-GUIDE.md](USER-GUIDE.md) for how they behave and [USER-FLOWS.md](USER-FLOWS.md)
+for the end-to-end flows. The rest of this document (B1 to B6, B8 to B11, and the frontend
+findings) still reflects the state at the time it was written — check the current code before
+treating any of it as still open.

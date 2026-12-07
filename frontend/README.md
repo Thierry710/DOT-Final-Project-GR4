@@ -30,7 +30,7 @@ Try the whole flow: `client1` places an order, `producer1` registers a batch, re
 | `js/landing.js`, `js/login.js`, `js/shell.js` | Landing page, login, sidebar and routing |
 | `js/pages.js` | Overview, orders, place order |
 | `js/batches.js` | Batch list, work queues, batch detail, QR label |
-| `js/admin.js` | Users (create, role, activate) and audit log |
+| `js/admin.js` | Users (create, role, activate, reset password, unlock) and audit log |
 | `js/public.js` | Public trace page (no login) |
 | `js/actions.js` | Step forms and click handling |
 | `fonts/` | Poppins, self-hosted (the CSP allows no outside fonts) |
@@ -45,7 +45,7 @@ Try the whole flow: `client1` places an order, `producer1` registers a batch, re
 |---|---|
 | Log in | Done against the real API. Accounts are made by an admin (no public sign-up) |
 | Dark mode, collapsible menu, accessibility | Done (unchanged). Lighthouse runs in CI |
-| 2FA, change password, unlock | **Not built.** The API has no 2FA endpoint (the spec has no TOTP or email-code calls), so the second login step was removed. Needs a team decision and backend work first |
+| 2FA, change password, unlock | Done. Forced password change on first login/reset, a Security page for 2FA (warn-only reminder for staff roles), and admin reset-password/unlock from the Users page. See `../docs/USER-GUIDE.md` |
 | JWT | RS256 access token (15 min) kept in memory. Refresh token is an httpOnly cookie. On page load the app calls `/api/auth/refresh` |
 | Lockout | The server locks after 5 wrong passwords for 15 minutes. The screen shows the server's message |
 | Client orders | Client places an order directly (variety, quantity, unit, date), can cancel it while Open, and confirms delivery. No approval step |
@@ -57,7 +57,6 @@ Try the whole flow: `client1` places an order, `producer1` registers a batch, re
 
 ## Open points (need the team)
 - **Where to host.** The refresh cookie only works when the app and the API share a site (for example `app.example.com` and `api.example.com`). From `github.io` calling another domain, refresh fails silently and every reload logs the user out. The CI job that deploys to GitHub Pages stays as it was until this is decided.
-- **2FA:** the API has none. If it is required, Dev 1/Dev 2 must add it first (TOTP or email).
+- **2FA, change password, admin reset, unlock:** built — see `../docs/USER-GUIDE.md` and `../docs/USER-FLOWS.md`.
 - **Sign-up:** dropped for now. Admins create Client accounts.
-- **Missing in the API, so missing in the UI:** change password, admin password reset, unlock account, 2FA. See `../docs/AUDIT.md` (B7).
 - **Brand name** is one constant (`BRAND` in `js/data.js`).

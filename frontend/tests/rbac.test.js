@@ -8,9 +8,9 @@ test("the statuses are the backend's list (Failed is separate and final)", () =>
   assert.deepStrictEqual(ev("[...STAGES, FAILED]").sort(), ["Harvested","Processed","InTransit","Received","Sorting","Passed","Failed","Packed","Stored","Exported","Delivered"].sort());
 });
 test("each role sees only its own menu links; the Requests page is gone", () => {
-  assert.deepStrictEqual(ev("MENU.client.map(m=>m[0])"), ["overview", "orders", "place", "track"]);
-  assert.deepStrictEqual(ev("MENU.producer.map(m=>m[0])"), ["overview", "orders", "batches", "track"]);
-  assert.deepStrictEqual(ev("MENU.admin.map(m=>m[0])"), ["overview", "orders", "batches", "users", "audit", "track"]);
+  assert.deepStrictEqual(ev("MENU.client.map(m=>m[0])"), ["overview", "orders", "place", "track", "security"]);
+  assert.deepStrictEqual(ev("MENU.producer.map(m=>m[0])"), ["overview", "orders", "batches", "track", "security"]);
+  assert.deepStrictEqual(ev("MENU.admin.map(m=>m[0])"), ["overview", "orders", "batches", "users", "audit", "track", "security"]);
   assert.strictEqual(ev("Object.values(MENU).flat().some(m=>m[0]==='requests')"), false);
 });
 test("forbidden pages are blocked", () => {
@@ -114,7 +114,7 @@ test("users: list, create (role capitalised, weak passwords refused locally), de
   const {run, calls} = asRole("admin", {"GET /api/users?pageSize=100":ok({items:[{userId:4, username:"client1", fullName:"Cleo", role:"Client", isActive:true}]}),
     "POST /api/users":ok({userId:9}, 201), "POST /api/users/4/deactivate":ok({})});
   await run(`await api.login("a", "x")`);
-  assert.deepStrictEqual(JSON.parse(await run(`return JSON.stringify((await api.users())[0])`)), {id:4, username:"client1", name:"Cleo", role:"client", active:true, createdAt:""});
+  assert.deepStrictEqual(JSON.parse(await run(`return JSON.stringify((await api.users())[0])`)), {id:4, username:"client1", name:"Cleo", role:"client", active:true, locked:false, createdAt:""});
   assert.match(await run(`try { await api.createUser({username:"new1", fullName:"N", password:"12345678", role:"client"}) } catch (e) { return e.message }`), /letters and numbers/);
   await run(`await api.createUser({username:"new1", fullName:"N", password:"Secret123", role:"client"}); await api.setUserActive(4, false)`);
   assert.strictEqual(calls.find(c => c.key === "POST /api/users").body.role, "Client");
