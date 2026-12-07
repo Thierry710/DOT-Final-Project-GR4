@@ -25,6 +25,12 @@ public interface IAuthService
 
     /// <summary>Stops a refresh token from working. Does nothing if it is unknown.</summary>
     Task LogoutAsync(string? refreshToken, CancellationToken ct = default);
+
+    /// <summary>
+    /// Changes the signed-in user's own password. Revokes every refresh token, so other sessions
+    /// must sign in again. Fails if the current password is wrong.
+    /// </summary>
+    Task<ServiceResult<bool>> ChangePasswordAsync(int userId, string? currentPassword, string? newPassword, CancellationToken ct = default);
 }
 
 public class AuthService : IAuthService
@@ -52,7 +58,7 @@ public class AuthService : IAuthService
         _time = time;
     }
 
-    private DateTime Now => _time.GetLocalNow().DateTime;
+    private DateTime Now => _time.GetUtcNow().DateTime;
 
     public async Task<AuthResult?> LoginAsync(string username, string password, CancellationToken ct = default)
     {
@@ -80,6 +86,15 @@ public class AuthService : IAuthService
                 {
                     UserId = user.UserId,
                     Action = "Account locked for " + LockoutMinutes + " minutes after " + MaxFailedAttempts + " failed logins",
+                    CreatedAt = now
+                });
+            }
+            else
+            {
+                _db.AuditLogs.Add(new AuditLog
+                {
+                    UserId = user.UserId,
+                    Action = "Failed login attempt " + user.FailedLoginAttempts + " of " + MaxFailedAttempts,
                     CreatedAt = now
                 });
             }
@@ -142,10 +157,34 @@ public class AuthService : IAuthService
             return;
 
         stored.RevokedAt = Now;
+        _db.AuditLogs.Add(new AuditLog { UserId = stored.UserId, Action = "Logout (API)", CreatedAt = stored.RevokedAt.Value });
         await _db.SaveChangesAsync(ct);
     }
 
     public static UserDto ToDto(User u) => new(u.UserId, u.Username, u.FullName, u.Role.ToString());
+
+    public async Task<ServiceResult<bool>> ChangePasswordAsync(
+        int userId, string? currentPassword, string? newPassword, CancellationToken ct = default)
+    {
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.UserId == userId, ct);
+        if (user is null)
+            return ServiceResult<bool>.Fail(ErrorKind.NotFound, "User not found.");
+
+        if (!PasswordHasher.Verify(currentPassword ?? "", user.PasswordHash))
+            return ServiceResult<bool>.Fail(ErrorKind.Invalid, "Current password is wrong.", "CurrentPassword");
+
+        var error = UserService.CheckPassword(newPassword);
+        if (error != null)
+            return ServiceResult<bool>.Fail(ErrorKind.Invalid, error, "NewPassword");
+
+        user.PasswordHash = PasswordHasher.Hash(newPassword!);
+        var now = Now;
+        await RevokeAllAsync(userId, now, ct);
+        _db.AuditLogs.Add(new AuditLog { UserId = userId, Action = "Password changed", CreatedAt = now });
+        await _db.SaveChangesAsync(ct);
+
+        return ServiceResult<bool>.Ok(true);
+    }
 
     // ---------- helpers ----------
 

@@ -13,8 +13,10 @@ internal static class OrderStatusSync
         if (order is null)
             return;
 
-        var statuses = await db.Batches.Where(b => b.OrderId == orderId).Select(b => b.Status).ToListAsync(ct);
-        var next = OrderWorkflow.NextStatus(order.Status, statuses);
+        var batches = await db.Batches.Where(b => b.OrderId == orderId)
+            .Select(b => new OrderWorkflow.BatchProgress(b.Status, b.Quantity))
+            .ToListAsync(ct);
+        var next = OrderWorkflow.NextStatus(order.Status, order.Quantity, batches);
         if (next != order.Status)
         {
             order.Status = next;

@@ -22,3 +22,14 @@ public record UserDto(int UserId, string Username, string FullName, string Role)
 /// <param name="ExpiresAt">When the access token stops being valid (UTC).</param>
 /// <param name="User">The signed-in user.</param>
 public record LoginResponse(string AccessToken, DateTime ExpiresAt, UserDto User);
+
+/// <summary>Body of <c>POST /api/auth/change-password</c>.</summary>
+public class ChangePasswordRequest
+{
+    [Required, StringLength(200)]
+    public string? CurrentPassword { get; set; }
+
+    /// <summary>At least 8 characters, with at least one letter and one digit.</summary>
+    [Required, StringLength(200)]
+    public string? NewPassword { get; set; }
+}

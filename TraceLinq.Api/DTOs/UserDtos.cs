@@ -30,7 +30,13 @@ public class ChangeRoleRequest
 }
 
 /// <summary>An account as an admin sees it. Never includes the password hash or 2FA secret.</summary>
-public record UserAdminDto(int UserId, string Username, string FullName, UserRole Role, bool IsActive, DateTime CreatedAt);
+public record UserAdminDto(int UserId, string Username, string FullName, UserRole Role, bool IsActive, bool IsLocked, DateTime CreatedAt);
+
+/// <summary>
+/// Returned once, right after <c>POST /api/users/{id}/reset-password</c>. Share it with the
+/// account holder in person or over a secure channel: the server never stores or shows it again.
+/// </summary>
+public record ResetPasswordResponse(string TemporaryPassword);
 
 /// <summary>One entry of the security and admin trail.</summary>
 public record AuditLogDto(int LogId, int? UserId, string? UserName, string Action, string? BatchId, DateTime CreatedAt);

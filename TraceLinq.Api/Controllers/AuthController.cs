@@ -82,6 +82,24 @@ public class AuthController : ControllerBase
         return NoContent();
     }
 
+    /// <summary>
+    /// Changes the signed-in user's own password. Every refresh token (every other session)
+    /// is revoked, so this device stays signed in but all others must log in again.
+    /// </summary>
+    /// <response code="400">The current password is wrong, or the new one does not meet the rules.</response>
+    [HttpPost("change-password")]
+    [Authorize]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> ChangePassword(ChangePasswordRequest request, CancellationToken ct)
+    {
+        var result = await _auth.ChangePasswordAsync(User.UserId(), request.CurrentPassword, request.NewPassword, ct);
+        if (!result.IsSuccess) return this.ProblemFor(result);
+
+        Response.Cookies.Delete(RefreshCookie, CookieOptions());
+        return NoContent();
+    }
+
     /// <summary>Returns the user the access token belongs to.</summary>
     /// <response code="200">The current user.</response>
     /// <response code="401">Missing, invalid or expired token, or the account was deactivated.</response>

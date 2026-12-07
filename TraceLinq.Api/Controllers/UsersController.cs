@@ -70,4 +70,25 @@ public class UsersController : ControllerBase
     [ProducesResponseType(typeof(UserAdminDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<UserAdminDto>> Activate(int id, CancellationToken ct) =>
         this.ToActionResult(await _users.SetActiveAsync(User.UserId(), id, true, ct));
+
+    /// <summary>
+    /// Sets a new random temporary password and returns it once - it is never stored or shown
+    /// again. Share it with the account holder in person or over a secure channel.
+    /// </summary>
+    [HttpPost("{id:int}/reset-password")]
+    [ProducesResponseType(typeof(ResetPasswordResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<ResetPasswordResponse>> ResetPassword(int id, CancellationToken ct)
+    {
+        var result = await _users.ResetPasswordAsync(User.UserId(), id, ct);
+        if (!result.IsSuccess) return this.ProblemFor(result);
+
+        return new ResetPasswordResponse(result.Value!);
+    }
+
+    /// <summary>Clears a lockout so the account can sign in again immediately.</summary>
+    /// <response code="409">The account is not currently locked out.</response>
+    [HttpPost("{id:int}/unlock")]
+    [ProducesResponseType(typeof(UserAdminDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<UserAdminDto>> Unlock(int id, CancellationToken ct) =>
+        this.ToActionResult(await _users.UnlockAsync(User.UserId(), id, ct));
 }

@@ -35,7 +35,7 @@ public class OrderService : IOrderService
         _time = time;
     }
 
-    private DateTime Now => _time.GetLocalNow().DateTime;
+    private DateTime Now => _time.GetUtcNow().DateTime;
     private DateOnly Today => DateOnly.FromDateTime(Now);
 
     public async Task<ServiceResult<OrderDetailDto>> CreateAsync(
@@ -67,6 +67,13 @@ public class OrderService : IOrderService
             CreatedAt = Now
         };
         _db.Orders.Add(order);
+        await _db.SaveChangesAsync(ct);
+        _db.AuditLogs.Add(new AuditLog
+        {
+            UserId = clientId,
+            Action = "Order " + order.OrderId + " placed: " + order.Quantity + " " + order.Unit + " " + order.Variety,
+            CreatedAt = Now
+        });
         await _db.SaveChangesAsync(ct);
 
         return ServiceResult<OrderDetailDto>.Ok((await LoadDetailAsync(order.OrderId, ct))!);
@@ -115,7 +122,9 @@ public class OrderService : IOrderService
         if (order is null)
             return Fail(ErrorKind.NotFound, "Order not found.");
 
-        if (!OrderWorkflow.CanCancel(order.Status))
+        var batchStatuses = await _db.Batches.Where(b => b.OrderId == orderId).Select(b => b.Status).ToListAsync(ct);
+        var allBatchesFailed = batchStatuses.Count > 0 && batchStatuses.All(s => s == BatchStatus.Failed);
+        if (!OrderWorkflow.CanCancel(order.Status, allBatchesFailed))
             return Fail(ErrorKind.Conflict,
                 "Order " + orderId + " cannot be cancelled because its status is " + order.Status + ".");
 
@@ -148,6 +157,7 @@ public class OrderService : IOrderService
                 "Batch " + batchId + " cannot be confirmed as delivered because its status is " + batch.Status + ".");
 
         batch.Status = BatchStatus.Delivered;
+        batch.Version++;
         _db.StageEvents.Add(new StageEvent
         {
             BatchId = batchId,
@@ -155,7 +165,22 @@ public class OrderService : IOrderService
             UserId = userId,
             OccurredAt = Now
         });
-        await _db.SaveChangesAsync(ct);
+        _db.AuditLogs.Add(new AuditLog
+        {
+            UserId = userId,
+            Action = "Delivery confirmed on order " + orderId + " for batch " + batchId + " by " + role,
+            BatchId = batchId,
+            CreatedAt = Now
+        });
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            _db.ChangeTracker.Clear();
+            return Fail(ErrorKind.Conflict, "Batch " + batchId + " was changed by another request. Reload and try again.");
+        }
 
         await OrderStatusSync.RefreshAsync(_db, orderId, ct);
         return ServiceResult<OrderDetailDto>.Ok((await LoadDetailAsync(orderId, ct))!);

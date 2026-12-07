@@ -32,12 +32,12 @@ public class ApiOrderTests : IClassFixture<ApiFactory>
         return await ReadOrderAsync(response);
     }
 
-    private async Task<BatchDetailDto> RegisterBatchAsync(HttpClient producer, int orderId)
+    private async Task<BatchDetailDto> RegisterBatchAsync(HttpClient producer, int orderId, decimal quantity = 200)
     {
         var response = await producer.PostAsJsonAsync("/api/batches", new
         {
             variety = "Arabica",
-            quantity = 200,
+            quantity,
             unit = "kg",
             originLocation = "Musanze",
             harvestDate = DaysAgo(10),
@@ -148,13 +148,13 @@ public class ApiOrderTests : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task Staff_can_see_every_order_and_filter_by_status()
+    public async Task Admin_and_producer_can_see_every_order_and_filter_by_status()
     {
         var one = await _factory.ClientForAsync("client1");
         var two = await _factory.ClientForAsync("client2");
         var a = await PlaceOrderAsync(one);
         var b = await PlaceOrderAsync(two);
-        foreach (var user in new[] { "admin", "producer1", "inspector1", "warehouse1" })
+        foreach (var user in new[] { "admin", "producer1" })
         {
             var staff = await _factory.ClientForAsync(user);
             var list = (await staff.GetFromJsonAsync<PagedResult<OrderSummaryDto>>("/api/orders?pageSize=100", Json.Options))!;
@@ -165,6 +165,15 @@ public class ApiOrderTests : IClassFixture<ApiFactory>
         var admin = await _factory.ClientForAsync("admin");
         var cancelled = (await admin.GetFromJsonAsync<PagedResult<OrderSummaryDto>>("/api/orders?status=Cancelled", Json.Options))!;
         Assert.DoesNotContain(cancelled.Items, o => o.OrderId == a.OrderId);
+    }
+
+    [Fact]
+    public async Task Inspector_and_warehouse_have_no_use_for_orders_and_get_403()
+    {
+        var inspector = await _factory.ClientForAsync("inspector1");
+        var warehouse = await _factory.ClientForAsync("warehouse1");
+        Assert.Equal(HttpStatusCode.Forbidden, (await inspector.GetAsync("/api/orders")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await warehouse.GetAsync("/api/orders")).StatusCode);
     }
 
     [Fact]
@@ -277,7 +286,9 @@ public class ApiOrderTests : IClassFixture<ApiFactory>
     {
         var client = await _factory.ClientForAsync("client1");
         var order = await PlaceOrderAsync(client);
-        var batch = await RegisterBatchAsync(await _factory.ClientForAsync("producer1"), order.OrderId);
+        // Matches the order's full quantity (500 kg) - the order only completes once the
+        // delivered total meets what was ordered.
+        var batch = await RegisterBatchAsync(await _factory.ClientForAsync("producer1"), order.OrderId, quantity: order.Quantity);
         await ExportAsync(batch.BatchId);
 
         var response = await Deliver(client, order.OrderId, batch.BatchId);
@@ -332,7 +343,9 @@ public class ApiOrderTests : IClassFixture<ApiFactory>
         var producer = await _factory.ClientForAsync("producer1");
         var order = await PlaceOrderAsync(client);
         var bad = await RegisterBatchAsync(producer, order.OrderId);
-        var good = await RegisterBatchAsync(producer, order.OrderId);
+        // Covers the order's full quantity on its own, so the failed batch is the only thing
+        // that could otherwise hold the order back.
+        var good = await RegisterBatchAsync(producer, order.OrderId, quantity: order.Quantity);
         await ExportAsync(bad.BatchId, fail: true);
         await ExportAsync(good.BatchId);
 

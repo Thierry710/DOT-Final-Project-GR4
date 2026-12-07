@@ -1,0 +1,33 @@
+name: CI/CD
+on:
+  push:
+  pull_request:
+jobs:
+  test:                      # 1. unit tests (menu + batch-stage rules)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm test
+  quality:                   # 2. accessibility, performance, best-practice scores (Lighthouse)
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: treosh/lighthouse-ci-action@v12
+        with:
+          configPath: ./lighthouserc.json
+          uploadArtifacts: true
+  deploy:                    # 3. publish to GitHub Pages, only from main
+    # TODO: do not rely on this until hosting is agreed. The refresh cookie (SameSite=Strict) will not be sent from github.io to an API on another site.
+    if: github.ref == 'refs/heads/main'
+    needs: [test, quality]
+    runs-on: ubuntu-latest
+    permissions: { pages: write, id-token: write }
+    environment: { name: github-pages }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: . }
+      - uses: actions/deploy-pages@v4

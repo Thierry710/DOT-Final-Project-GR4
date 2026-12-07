@@ -2,6 +2,8 @@
 
 Coffee export traceability backend: an ASP.NET Core Web API (`TraceLinq.Api`) using the EF Core data library (`TraceLinq.Data`). A client places an order, producers harvest batches against it, and each batch moves through a fixed lifecycle until the client confirms delivery. The previous Razor Pages UI was removed; a separate frontend will consume this API. The data model is described in `docs/DATA-MODEL.md`.
 
+The web frontend lives in `frontend/` (see `frontend/README.md`).
+
 ## Setup
 1. Install the .NET 10 SDK and SQL Server (LocalDB is fine).
 2. Set your connection string once. It is never committed:
