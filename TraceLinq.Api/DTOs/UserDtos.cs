@@ -30,7 +30,8 @@ public class ChangeRoleRequest
 }
 
 /// <summary>An account as an admin sees it. Never includes the password hash or 2FA secret.</summary>
-public record UserAdminDto(int UserId, string Username, string FullName, UserRole Role, bool IsActive, bool IsLocked, DateTime CreatedAt);
+public record UserAdminDto(int UserId, string Username, string FullName, UserRole Role, bool IsActive, bool IsLocked,
+    DateTime CreatedAt, bool MustChangePassword, bool TwoFactorEnabled);
 
 /// <summary>
 /// Returned once, right after <c>POST /api/users/{id}/reset-password</c>. Share it with the

@@ -1,6 +1,6 @@
 # Coffee Batch Tracker (Dev 3: frontend)
 
-Nova Coffee look (espresso, caramel and cream, Poppins). Landing page, login, role-based menu, a dashboard per role, batch detail with a printable QR label, audit log, user admin and a public trace page. It talks to the real TraceLinq API. Plain HTML, CSS and JS: no framework, no bundler. The audit behind this redesign is in `../docs/AUDIT.md`.
+TraceLinq look (espresso, caramel and cream, Poppins). Landing page, login, role-based menu, a dashboard per role, batch detail with a printable QR label, audit log, user admin and a public trace page. It talks to the real TraceLinq API. Plain HTML, CSS and JS: no framework, no bundler. The audit behind this redesign is in `../docs/AUDIT.md`.
 
 ## Run it
 1. Run the API locally (Swagger is at `/swagger`; the API doc is `../docs/API.md`).

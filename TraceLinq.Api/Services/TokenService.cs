@@ -34,12 +34,15 @@ public class TokenService : ITokenService
         var now = DateTime.UtcNow;
         var expires = now.AddMinutes(_options.AccessTokenMinutes);
 
-        var claims = new[]
+        var claims = new List<Claim>
         {
-            new Claim(JwtRegisteredClaimNames.Sub, user.UserId.ToString()),
-            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
-            new Claim("role", user.Role.ToString())
+            new(JwtRegisteredClaimNames.Sub, user.UserId.ToString()),
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+            new("role", user.Role.ToString())
         };
+        // Absent means "no", so every existing token (issued before this claim existed) still reads as "no".
+        if (user.MustChangePassword)
+            claims.Add(new Claim("pwd_change", "1"));
 
         var jwt = new JwtSecurityToken(
             issuer: _options.Issuer,

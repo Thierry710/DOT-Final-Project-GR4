@@ -184,6 +184,37 @@ namespace TraceLinq.Data.Migrations
                     b.ToTable("Locations", (string)null);
                 });
 
+            modelBuilder.Entity("TraceLinq.Data.Models.MfaChallenge", b =>
+                {
+                    b.Property<int>("ChallengeId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("ChallengeId"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime")
+                        .HasDefaultValueSql("GETDATE()");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("datetime");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("ChallengeId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("MfaChallenges", (string)null);
+                });
+
             modelBuilder.Entity("TraceLinq.Data.Models.Order", b =>
                 {
                     b.Property<int>("OrderId")
@@ -418,6 +449,9 @@ namespace TraceLinq.Data.Migrations
                     b.Property<DateTime?>("LockoutEnd")
                         .HasColumnType("datetime");
 
+                    b.Property<bool>("MustChangePassword")
+                        .HasColumnType("bit");
+
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -539,6 +573,17 @@ namespace TraceLinq.Data.Migrations
                     b.Navigation("Order");
 
                     b.Navigation("UploadedBy");
+                });
+
+            modelBuilder.Entity("TraceLinq.Data.Models.MfaChallenge", b =>
+                {
+                    b.HasOne("TraceLinq.Data.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("TraceLinq.Data.Models.Order", b =>

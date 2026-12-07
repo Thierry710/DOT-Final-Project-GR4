@@ -18,7 +18,8 @@ function userFromToken(token, hint = {}) {
   let role = ROLE_CLAIMS.map(k => c[k]).find(Boolean) || hint.role;
   if (Array.isArray(role)) role = role[0];
   const username = pick(c, "unique_name", "preferred_username", "name") || hint.username;
-  return {id:pick(c, "sub", "nameid") || hint.id, username, name:hint.name || hint.fullName || username || "User", role:String(role || "").toLowerCase()};
+  return {id:pick(c, "sub", "nameid") || hint.id, username, name:hint.name || hint.fullName || username || "User", role:String(role || "").toLowerCase(),
+    mustChangePassword: hint.mustChangePassword !== undefined ? hint.mustChangePassword : c.pwd_change === "1", twoFactorEnabled: !!hint.twoFactorEnabled};
 }
 const tokenExp = token => ((decodeJwt(token) || {}).exp || 0) * 1000;
 

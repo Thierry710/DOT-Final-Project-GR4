@@ -11,7 +11,7 @@ using TraceLinq.Data;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddControllers()
+builder.Services.AddControllers(o => o.Filters.Add<MustChangePasswordFilter>())
     // Enums travel as names ("Passed", "InStorage"), not numbers.
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddEndpointsApiExplorer();
@@ -45,6 +45,11 @@ builder.Services.AddSwaggerGen(o =>
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+
+// Keys the TOTP secret (User.TwoFactorSecret) is encrypted with before it is persisted.
+builder.Services.AddDataProtection();
+builder.Services.AddSingleton<ITwoFactorSecretProtector, TwoFactorSecretProtector>();
+builder.Services.AddScoped<ITwoFactorService, TwoFactorService>();
 
 // ---- JWT (RS256) ----
 var jwtSection = builder.Configuration.GetSection(JwtOptions.SectionName);

@@ -106,12 +106,22 @@ Anyone. Rate limited.
 ```json
 { "username": "producer1", "password": "Pass@123" }
 ```
-`200`:
+`200`, account without two-factor on:
 ```json
 { "accessToken": "eyJ...", "expiresAt": "2026-12-05T14:36:00Z",
-  "user": { "userId": 2, "username": "producer1", "fullName": "Jean Producer", "role": "Producer" } }
+  "user": { "userId": 2, "username": "producer1", "fullName": "Jean Producer", "role": "Producer", "mustChangePassword": false, "twoFactorEnabled": false },
+  "requiresTwoFactor": false, "mfaToken": null }
 ```
-Also sets the cookie `refresh_token` (HttpOnly, SameSite=Strict, path `/api/auth`, 7 days). `401` for a wrong username or password, a deactivated account, or a locked account (all identical).
+`200`, account with two-factor on: `accessToken`, `expiresAt` and `user` are `null`, `requiresTwoFactor` is `true`, and `mfaToken` is a short-lived ticket (5 minutes) to send to `login/2fa` along with the code. No cookie is set yet in this case.
+
+Also sets the cookie `refresh_token` (HttpOnly, SameSite=Strict, path `/api/auth`, 7 days) once the login is fully complete. `401` for a wrong username or password, a deactivated account, or a locked account (all identical).
+
+### `POST /api/auth/login/2fa`
+Anyone, with a valid `mfaToken` from `login`. Rate limited.
+```json
+{ "mfaToken": "...", "code": "123456" }
+```
+`200`: same shape as a normal successful login (`requiresTwoFactor: false`, tokens set, cookie set). `401` for a wrong code or an unknown, expired or already-used ticket. The ticket is single-use either way.
 
 ### `POST /api/auth/refresh`
 No body. Needs the cookie (send requests with credentials). `200` returns the same shape as login and replaces the cookie. `401` if there is no cookie, or the token is unknown, expired or already used. Reusing a used token is treated as theft and ends **all** sessions of that account.
@@ -120,7 +130,21 @@ No body. Needs the cookie (send requests with credentials). `200` returns the sa
 No body. `204`. Revokes the refresh token and clears the cookie. Always safe to call.
 
 ### `GET /api/auth/me`
-Signed in. `200`: `{ "userId": 2, "username": "producer1", "fullName": "Jean Producer", "role": "Producer" }`.
+Signed in. `200`: `{ "userId": 2, "username": "producer1", "fullName": "Jean Producer", "role": "Producer", "mustChangePassword": false, "twoFactorEnabled": false }`.
+
+### `POST /api/auth/change-password`
+Signed in. `{ "currentPassword": "Pass@123", "newPassword": "NewSecret456" }`. `204`. `400` if the current password is wrong or the new one doesn't meet the rules (at least 8 characters, a letter and a digit). Clears `mustChangePassword` if it was set. This is the one endpoint (along with `me`) still reachable while `mustChangePassword` is true; every other endpoint returns `403` until the password is changed.
+
+### `POST /api/auth/2fa/setup`
+Signed in. No body. `200`: `{ "secret": "BASE32SECRET...", "otpAuthUri": "otpauth://totp/TraceLinq:producer1?secret=...&issuer=TraceLinq" }`. Generates a new secret each call; it is not saved as the account's secret until `2fa/enable` confirms it with a code.
+
+### `POST /api/auth/2fa/enable`
+Signed in. `{ "code": "123456" }`, the 6-digit code for the secret `2fa/setup` just returned. `204` on success (`twoFactorEnabled` becomes `true`). `400` for a wrong code.
+
+### `POST /api/auth/2fa/disable`
+Signed in. `{ "password": "Pass@123" }` — the account password, not a code. `204` on success. `400` for a wrong password.
+
+**Accounts an admin creates, or whose password an admin resets, start with `mustChangePassword: true`.** The JWT carries this as a `pwd_change` claim (`"1"` when true, absent otherwise) so the frontend can read it from the token too, without waiting for `me`.
 
 ---
 
@@ -253,7 +277,7 @@ It never contains staff names, remarks, grades or internal notes.
 Query: `role`, `isActive` (`true|false`), `page`, `pageSize`. Alphabetical by username.
 ```json
 { "items": [ { "userId": 1, "username": "admin", "fullName": "System Admin", "role": "Admin",
-               "isActive": true, "createdAt": "2026-12-01T09:00:00" } ], "page": 1, "pageSize": 20, "totalCount": 1 }
+               "isActive": true, "createdAt": "2026-12-01T09:00:00", "mustChangePassword": false, "twoFactorEnabled": false } ], "page": 1, "pageSize": 20, "totalCount": 1 }
 ```
 Never includes password hashes or 2FA secrets.
 
@@ -265,13 +289,19 @@ Creates any role, including `Client`.
 ```json
 { "username": "new.client", "fullName": "New Client", "password": "Secret123", "role": "Client" }
 ```
-`201` with the account. Username: 3 to 50 characters, letters, digits, `.`, `-`, `_`; unique regardless of letter case (`409` if taken). Password: at least 8 characters with a letter and a digit.
+`201` with the account. Username: 3 to 50 characters, letters, digits, `.`, `-`, `_`; unique regardless of letter case (`409` if taken). Password: at least 8 characters with a letter and a digit. The new account starts with `mustChangePassword: true`: it must change the password it was created with before it can use any other endpoint.
 
 ### `PUT /api/users/{id}/role`
 `{ "role": "Inspector" }`. `409` if it is your own account or the role is unchanged. Their refresh tokens are revoked and their old access token stops working immediately.
 
 ### `POST /api/users/{id}/deactivate`  and  `POST /api/users/{id}/activate`
 No body. `409` if it is your own account or nothing would change. A deactivated user is locked out on their next request, and cannot sign in.
+
+### `POST /api/users/{id}/reset-password`
+No body. `200`: `{ "temporaryPassword": "..." }` — a random password, returned once and never stored or shown again; share it with the account holder yourself. Also sets `mustChangePassword: true` on the account, so they are forced to replace it on their next sign-in.
+
+### `POST /api/users/{id}/unlock`
+No body. Clears a lockout so the account can sign in again immediately. `409` if the account is not currently locked out.
 
 ### `GET /api/audit-logs`
 Query: `userId`, `batchId`, `page`, `pageSize`. Newest first. Account changes, logins, lockouts, token reuse, rejected batches.
@@ -310,4 +340,4 @@ Query: `userId`, `batchId`, `page`, `pageSize`. Newest first. Account changes, l
 - **Refresh cookie:** it is `SameSite=Strict`, scoped to `/api/auth`, and `Secure` over HTTPS. Call `refresh` and `logout` with credentials (`fetch(..., { credentials: "include" })` or Axios `withCredentials: true`). With `Strict`, the browser only sends it when the frontend and the API are on the **same site** (for example `app.example.com` and `api.example.com`). If they will be on unrelated domains (for example a `github.io` page calling an API on another domain), the cookie will not be sent, and this needs a change on the server first. Decide this before deploying.
 - **Content-Security-Policy:** `connect-src` in the frontend's headers must include the API's `https://` address.
 - **Keep the token out of storage:** hold the access token in a variable, not `localStorage`. The refresh cookie is what survives a page reload: on app start, call `refresh` to get a token.
-- **Not built yet:** 2FA, document upload and download, and a separate stage-events endpoint (the timeline is already in the order and batch responses).
+- **Not built yet:** document upload and download, and a separate stage-events endpoint (the timeline is already in the order and batch responses).

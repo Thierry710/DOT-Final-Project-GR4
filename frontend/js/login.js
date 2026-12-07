@@ -29,12 +29,43 @@ function showLogin(error = "", keepUser = "") {
     const u = $("#u").value.trim(), p = pw.value;
     if (!u || !p) return showLogin("Enter your username and your password.", u);
     $("#go").classList.add("busy"); $("#go").disabled = true;
-    try { await api.login(u, p); start(); }
+    try {
+      const r = await api.login(u, p);
+      if (r.requiresTwoFactor) showTwoFactorPrompt(r.mfaToken); else start();
+    }
     catch (err) { showLogin(err.message, u); }
   };
 }
 
-function start() { location.hash = afterLogin || "overview"; afterLogin = ""; showShell(); }
+/* ===== 6b. LOG IN step 2: the 6-digit code from the authenticator app ===== */
+function showTwoFactorPrompt(mfaToken) {
+  $("#app").innerHTML = `<a class="skip" href="#f2">Skip to the form</a><div class="login">
+    <aside class="login-art">${logo("inline")}
+      <div><h2>One more step.</h2><p>Enter the 6-digit code from your authenticator app.</p></div>
+      <span class="hint" style="color:#a8937f">© ${new Date().getFullYear()} ${esc(BRAND)}</span>${brandRing("ring")}</aside>
+    <div class="login-form"><div class="login-tools">${themeBtn()}</div>
+      <div class="login-card"><a href="#" class="back plainlink" id="back2" style="display:inline-flex;gap:.3rem;align-items:center;margin-bottom:1.2rem;text-decoration:none;font-weight:500">${icon("left")} Back to sign in</a>
+        <h1>Enter your code</h1><p class="hint">Open your authenticator app and type the current code.</p>
+        <form id="f2" novalidate><label for="code2">6-digit code</label>
+        <input id="code2" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" required autofocus>
+        <p style="margin-top:1.2rem"><button class="btn" id="go2" style="width:100%">Verify <span class="arr">${icon("arrow")}</span></button></p></form>
+      </div></div></div>`;
+  $("#back2").onclick = e => { e.preventDefault(); showLogin(); };
+  const codeInput = $("#code2"); codeInput.focus();
+  $("#f2").onsubmit = async e => {
+    e.preventDefault();
+    const code = codeInput.value.trim();
+    if (!/^\d{6}$/.test(code)) { toast("Enter the 6-digit code.", true); return; }
+    $("#go2").classList.add("busy"); $("#go2").disabled = true;
+    try { await api.loginTwoFactor(mfaToken, code); start(); }
+    catch (err) { $("#go2").classList.remove("busy"); $("#go2").disabled = false; toast(err.message, true); codeInput.value = ""; codeInput.focus(); }
+  };
+}
+
+function start() {
+  if (session.user.mustChangePassword) return showForcedPasswordChange();
+  location.hash = afterLogin || "overview"; afterLogin = ""; showShell();
+}
 async function logout() {
   try { await api.logout(); } catch (e) { /* the screen still signs out even if the server could not be reached */ }
   session = null; showLanding();
