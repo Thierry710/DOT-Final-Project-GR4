@@ -90,7 +90,12 @@ jobs:
             git checkout main
             git reset --hard origin/main
             cd deploy/vps
+            # Test the new nginx config in a throwaway container first (the running one still sees the old
+            # files). If it is invalid this fails here and the site keeps running on the old config.
+            docker compose run --rm --no-deps -T nginx nginx -t
             docker compose up -d --build
+            # nginx.conf is a single-file mount, so a changed file needs a restart to be seen.
+            docker compose restart nginx
             docker compose ps
 
 # Secrets: when a deployed environment exists, add the connection string and the JWT key as

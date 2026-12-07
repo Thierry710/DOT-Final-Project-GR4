@@ -176,12 +176,23 @@ var app = builder.Build();
 // docker network), so trust its X-Forwarded-* headers; otherwise UseHttpsRedirection below would
 // see every request as http and redirect-loop. The docker network is internal and single-host,
 // so trusting it entirely (rather than naming nginx's container IP) is fine here.
+// Only a proxy on a private network may set them: anyone else could otherwise claim any client address
+// and so dodge the per-address rate limits. ForwardedHeaders:TrustedNetworks (CIDR ranges) overrides the list.
 var forwardedHeaders = new ForwardedHeadersOptions
 {
-    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+    ForwardLimit = 1
 };
 forwardedHeaders.KnownIPNetworks.Clear();
 forwardedHeaders.KnownProxies.Clear();
+var trusted = app.Configuration.GetSection("ForwardedHeaders:TrustedNetworks").Get<string[]>()
+    ?? new[] { "127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7" };
+foreach (var range in trusted)
+{
+    if (!System.Net.IPNetwork.TryParse(range, out var network))
+        throw new InvalidOperationException("ForwardedHeaders:TrustedNetworks has an invalid range: '" + range + "'.");
+    forwardedHeaders.KnownIPNetworks.Add(network);
+}
 app.UseForwardedHeaders(forwardedHeaders);
 
 // Development only: create/upgrade the local database and add the sample users.
@@ -191,7 +202,8 @@ if (app.Environment.IsDevelopment())
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     db.Database.Migrate();
-    TraceLinq.Data.Seeding.DbSeeder.Seed(db);
+    // Seed:Password lets a demo that is reachable from the internet use its own password instead of the well-known one.
+    TraceLinq.Data.Seeding.DbSeeder.Seed(db, app.Configuration["Seed:Password"]);
 }
 
 if (app.Environment.IsDevelopment())

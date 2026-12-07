@@ -43,7 +43,7 @@ async function http(method, path, body, {auth = "required", retry = true} = {}) 
   try { res = await fetch(API_BASE + path, {method, headers, credentials:"include", body:body === undefined ? undefined : JSON.stringify(body)}); }
   catch (e) { throw new ApiError("Can’t reach the server. Check that the API is running, that API_BASE in js/config.js is right, and that this page’s address is allowed by the API (CORS).", 0); }
   if (res.status === 401 && auth === "required" && retry) {   // token rejected: refresh once and try again
-    try { await refreshSession(); } catch (e) { session = null; throw new ApiError("Your session ended. Please log in again.", 401); }
+    try { await refreshSession(); } catch (e) { endSession(); throw new ApiError("Your session ended. Please log in again.", 401); }
     return http(method, path, body, {auth, retry:false});
   }
   const text = await res.text();
@@ -111,7 +111,7 @@ const api = {
     const r = await http("POST", EP.loginTwoFactor, {mfaToken, code}, {auth:"none"});
     setSession(r); return session.user;
   },
-  async logout() { try { await http("POST", EP.logout, undefined, {auth:"optional"}); } finally { session = null; } },
+  async logout() { try { await http("POST", EP.logout, undefined, {auth:"optional"}); } finally { endSession(); } },
   async changePassword(currentPassword, newPassword) {
     if (!newPassword || newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) throw new ApiError("New password must be at least 8 characters and contain letters and numbers.", 400);
     await http("POST", EP.changePassword, {currentPassword, newPassword});

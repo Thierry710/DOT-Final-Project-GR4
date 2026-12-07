@@ -6,18 +6,35 @@ namespace TraceLinq.Data.Seeding;
 /// <summary>Development-only sample data. Does nothing if users already exist.</summary>
 public static class DbSeeder
 {
+    /// <summary>The well-known password for local development. Never use it on a machine other people can reach.</summary>
     public const string SamplePassword = "Pass@123";
 
-    public static void Seed(AppDbContext db)
+    /// <summary>The shortest custom seed password accepted.</summary>
+    public const int MinCustomPasswordLength = 10;
+
+    /// <summary>
+    /// Adds the sample accounts, locations, orders and batches to an empty database.
+    /// </summary>
+    /// <param name="db">The database to fill.</param>
+    /// <param name="password">
+    /// The password every sample account gets. Null or empty means <see cref="SamplePassword"/>, which is
+    /// fine on a developer machine. A demo that is reachable from the internet should pass its own.
+    /// </param>
+    public static void Seed(AppDbContext db, string? password = null)
     {
+        var accountPassword = string.IsNullOrWhiteSpace(password) ? SamplePassword : password;
+        if (accountPassword != SamplePassword && accountPassword.Length < MinCustomPasswordLength)
+            throw new ArgumentException(
+                "The seed password must be at least " + MinCustomPasswordLength + " characters.", nameof(password));
+
         if (!db.Users.Any())
         {
             db.Users.AddRange(
-                NewUser("admin", "System Admin", UserRole.Admin),
-                NewUser("producer1", "Jean Producer", UserRole.Producer),
-                NewUser("inspector1", "Alice Inspector", UserRole.Inspector),
-                NewUser("warehouse1", "Eric Warehouse", UserRole.Warehouse),
-                NewUser("client1", "Global Roasters Ltd", UserRole.Client));
+                NewUser("admin", "System Admin", UserRole.Admin, accountPassword),
+                NewUser("producer1", "Jean Producer", UserRole.Producer, accountPassword),
+                NewUser("inspector1", "Alice Inspector", UserRole.Inspector, accountPassword),
+                NewUser("warehouse1", "Eric Warehouse", UserRole.Warehouse, accountPassword),
+                NewUser("client1", "Global Roasters Ltd", UserRole.Client, accountPassword));
         }
 
         if (!db.Locations.Any())
@@ -195,12 +212,12 @@ public static class DbSeeder
             Status = status,
         };
 
-    private static User NewUser(string username, string fullName, UserRole role) => new()
+    private static User NewUser(string username, string fullName, UserRole role, string password) => new()
     {
         Username = username,
         FullName = fullName,
         Role = role,
-        PasswordHash = PasswordHasher.Hash(SamplePassword),
+        PasswordHash = PasswordHasher.Hash(password),
         IsActive = true
     };
 }

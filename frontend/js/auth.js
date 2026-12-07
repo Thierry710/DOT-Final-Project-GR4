@@ -23,10 +23,18 @@ function userFromToken(token, hint = {}) {
 }
 const tokenExp = token => ((decodeJwt(token) || {}).exp || 0) * 1000;
 
+// A flag in localStorage (not a secret: the real credential is the httpOnly cookie) says "this browser has signed in".
+// Without it a first-time visitor would call /api/auth/refresh on every page load only to get a 401 and a console error.
+const SESSION_HINT = "tl_signed_in";
+function setHint(on) { try { on ? localStorage.setItem(SESSION_HINT, "1") : localStorage.removeItem(SESSION_HINT); } catch (e) { /* storage blocked: we simply ask the server every time */ } }
+function hasHint() { try { return localStorage.getItem(SESSION_HINT) === "1"; } catch (e) { return true; } }
+function endSession() { session = null; setHint(false); }
+
 function setSession(r, hint = {}) {
   const token = pickToken(r);
   if (!token) throw new ApiError("The server did not return a sign-in token.", 0);
   session = {user:userFromToken(token, {...(r.user || {}), ...hint}), token};
+  setHint(true);
 }
 
 // Asks the server for a new access token using the httpOnly refresh cookie.
@@ -40,8 +48,12 @@ function refreshSession() {
 async function getToken() {
   if (!session) throw new ApiError("Not signed in.", 401);
   if (tokenExp(session.token) - Date.now() > 30000) return session.token;
-  try { await refreshSession(); } catch (e) { session = null; throw new ApiError("Your session ended. Please log in again.", 401); }
+  try { await refreshSession(); } catch (e) { endSession(); throw new ApiError("Your session ended. Please log in again.", 401); }
   return session.token;
 }
 // On page load: if the cookie is still good, we get a token without asking for the password again.
-async function restoreSession() { await refreshSession(); }
+// With no hint there is nothing to restore, so no request is made. A refused refresh (cookie gone or expired) clears the hint.
+async function restoreSession() {
+  if (!hasHint()) throw new ApiError("Not signed in.", 401);
+  try { await refreshSession(); } catch (e) { if (e.status === 401) setHint(false); throw e; }
+}
