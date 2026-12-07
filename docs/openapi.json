@@ -485,7 +485,7 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Changes the signed-in user's own password. Every refresh token (every other session)\r\nis revoked, so this device stays signed in but all others must log in again.",
+        "summary": "Changes the signed-in user's own password. Every other session's refresh token is\r\nrevoked, but this device gets a fresh access token and refresh cookie in the same\r\nresponse, so it is not left holding an old token that still demands a password change.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -506,8 +506,25 @@
           }
         },
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            }
           },
           "400": {
             "description": "The current password is wrong, or the new one does not meet the rules.",

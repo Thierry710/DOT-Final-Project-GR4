@@ -13,7 +13,10 @@ public static class DbSeeder
         if (!db.Users.Any())
         {
             db.Users.AddRange(
-                NewUser("admin", "System Admin", UserRole.Admin),
+                // The admin account must pick its own password on first login, same as any
+                // account an admin creates for someone else - unlike the other sample accounts,
+                // which stay usable immediately for convenience during development.
+                NewUser("admin", "System Admin", UserRole.Admin, mustChangePassword: true),
                 NewUser("producer1", "Jean Producer", UserRole.Producer),
                 NewUser("inspector1", "Alice Inspector", UserRole.Inspector),
                 NewUser("warehouse1", "Eric Warehouse", UserRole.Warehouse),
@@ -195,12 +198,13 @@ public static class DbSeeder
             Status = status,
         };
 
-    private static User NewUser(string username, string fullName, UserRole role) => new()
+    private static User NewUser(string username, string fullName, UserRole role, bool mustChangePassword = false) => new()
     {
         Username = username,
         FullName = fullName,
         Role = role,
         PasswordHash = PasswordHasher.Hash(SamplePassword),
-        IsActive = true
+        IsActive = true,
+        MustChangePassword = mustChangePassword
     };
 }

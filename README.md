@@ -13,7 +13,7 @@ The web frontend lives in `frontend/` (see `frontend/README.md`).
 4. `dotnet run --project TraceLinq.Api --launch-profile http` - in Development the database is created and migrated automatically and sample data is added. Swagger UI is at `http://localhost:5295/swagger`.
 
 ## Sample logins (password for all: Pass@123, Development only)
-admin (Admin), producer1 (Producer), inspector1 (Inspector), warehouse1 (Warehouse), client1 (Client). None of these require a password change or have 2FA on — see `docs/USER-GUIDE.md` for how that works for real accounts.
+admin (Admin), producer1 (Producer), inspector1 (Inspector), warehouse1 (Warehouse), client1 (Client). `admin` must change its password on first login, same as any admin-created account; the other four skip that and have 2FA off. See `docs/USER-GUIDE.md` for how that works for real accounts.
 
 ## Auth
 - `POST /api/auth/login` returns an RS256 JWT access token (15 minutes). Send it as `Authorization: Bearer <token>`. Claims: `sub` (user id), `role`, and `pwd_change` (`"1"` only when the account must change its password before anything else). If the account has two-factor on, this returns a `mfaToken` ticket instead of real tokens — redeem it with `POST /api/auth/login/2fa` and the 6-digit code.

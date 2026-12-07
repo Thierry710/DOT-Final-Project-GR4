@@ -101,8 +101,11 @@ const api = {
   async logout() { try { await http("POST", EP.logout, undefined, {auth:"optional"}); } finally { session = null; } },
   async changePassword(currentPassword, newPassword) {
     if (!newPassword || newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) throw new ApiError("New password must be at least 8 characters and contain letters and numbers.", 400);
-    await http("POST", EP.changePassword, {currentPassword, newPassword});
-    if (session) session.user.mustChangePassword = false;
+    const r = await http("POST", EP.changePassword, {currentPassword, newPassword});
+    // The old access token still carries the old pwd_change claim even though the server
+    // already cleared the flag - adopt the fresh one the server just issued instead of
+    // keeping the stale one around until it expires.
+    setSession(r);
   },
   setupTwoFactor: () => http("POST", EP.setupTwoFactor),
   async enableTwoFactor(code) {

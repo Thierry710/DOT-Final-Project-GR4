@@ -49,11 +49,15 @@ public class ApiAdminTests : IClassFixture<ApiFactory>
 
     // A freshly admin-created account must change its password before it can do anything else
     // (docs/AUDIT.md B7); tests that only care about what happens afterwards clear it first.
+    // Also swaps the client's bearer token for the fresh one the endpoint returns, the same way
+    // the frontend does - the old token still carries the old pwd_change claim otherwise.
     private static async Task ChangePasswordAsync(HttpClient client, string current, string next)
     {
         var response = await client.PostAsJsonAsync("/api/auth/change-password",
             new ChangePasswordRequest { CurrentPassword = current, NewPassword = next });
         response.EnsureSuccessStatusCode();
+        var login = (await response.Content.ReadFromJsonAsync<LoginResponse>(Json.Options))!;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", login.AccessToken);
     }
 
     // ---------- who can manage accounts ----------
@@ -110,6 +114,10 @@ public class ApiAdminTests : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.Forbidden, (await asNew.GetAsync("/api/orders")).StatusCode);
 
         await ChangePasswordAsync(asNew, GoodPassword, "NewSecret456");
+        // The same client, same tab, no fresh login: the old access token must not keep
+        // demanding a password change just because it was issued before the change happened.
+        Assert.Equal(HttpStatusCode.OK, (await asNew.GetAsync("/api/orders")).StatusCode);
+
         var afterChange = await LoginAsClientAsync(username, "NewSecret456");
         Assert.Equal(HttpStatusCode.OK, (await afterChange.GetAsync("/api/orders")).StatusCode);
     }

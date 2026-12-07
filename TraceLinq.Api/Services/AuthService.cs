@@ -30,7 +30,7 @@ public interface IAuthService
     /// Changes the signed-in user's own password. Revokes every refresh token, so other sessions
     /// must sign in again. Fails if the current password is wrong.
     /// </summary>
-    Task<ServiceResult<bool>> ChangePasswordAsync(int userId, string? currentPassword, string? newPassword, CancellationToken ct = default);
+    Task<ServiceResult<AuthResult>> ChangePasswordAsync(int userId, string? currentPassword, string? newPassword, CancellationToken ct = default);
 
     /// <summary>
     /// Redeems an MFA ticket from a login that needed a second factor. Returns null when the
@@ -226,28 +226,32 @@ public class AuthService : IAuthService
     public static UserDto ToDto(User u) =>
         new(u.UserId, u.Username, u.FullName, u.Role.ToString(), u.MustChangePassword, u.TwoFactorEnabled);
 
-    public async Task<ServiceResult<bool>> ChangePasswordAsync(
+    public async Task<ServiceResult<AuthResult>> ChangePasswordAsync(
         int userId, string? currentPassword, string? newPassword, CancellationToken ct = default)
     {
         var user = await _db.Users.FirstOrDefaultAsync(u => u.UserId == userId, ct);
         if (user is null)
-            return ServiceResult<bool>.Fail(ErrorKind.NotFound, "User not found.");
+            return ServiceResult<AuthResult>.Fail(ErrorKind.NotFound, "User not found.");
 
         if (!PasswordHasher.Verify(currentPassword ?? "", user.PasswordHash))
-            return ServiceResult<bool>.Fail(ErrorKind.Invalid, "Current password is wrong.", "CurrentPassword");
+            return ServiceResult<AuthResult>.Fail(ErrorKind.Invalid, "Current password is wrong.", "CurrentPassword");
 
         var error = UserService.CheckPassword(newPassword);
         if (error != null)
-            return ServiceResult<bool>.Fail(ErrorKind.Invalid, error, "NewPassword");
+            return ServiceResult<AuthResult>.Fail(ErrorKind.Invalid, error, "NewPassword");
 
         user.PasswordHash = PasswordHasher.Hash(newPassword!);
         user.MustChangePassword = false;
         var now = Now;
+        // Every other session is signed out by the password change, but this device shouldn't be
+        // stuck holding an access token that still carries the old pwd_change claim until it
+        // expires - issue it a fresh one (and a fresh refresh token) in the same breath.
         await RevokeAllAsync(userId, now, ct);
+        var result = IssueTokens(user, now);
         _db.AuditLogs.Add(new AuditLog { UserId = userId, Action = "Password changed", CreatedAt = now });
         await _db.SaveChangesAsync(ct);
 
-        return ServiceResult<bool>.Ok(true);
+        return ServiceResult<AuthResult>.Ok(result);
     }
 
     // ---------- helpers ----------

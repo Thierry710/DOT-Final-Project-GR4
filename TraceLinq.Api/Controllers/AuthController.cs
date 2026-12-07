@@ -135,22 +135,23 @@ public class AuthController : ControllerBase
     }
 
     /// <summary>
-    /// Changes the signed-in user's own password. Every refresh token (every other session)
-    /// is revoked, so this device stays signed in but all others must log in again.
+    /// Changes the signed-in user's own password. Every other session's refresh token is
+    /// revoked, but this device gets a fresh access token and refresh cookie in the same
+    /// response, so it is not left holding an old token that still demands a password change.
     /// </summary>
     /// <response code="400">The current password is wrong, or the new one does not meet the rules.</response>
     [HttpPost("change-password")]
     [Authorize]
     [AllowWhilePasswordChangeRequired]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> ChangePassword(ChangePasswordRequest request, CancellationToken ct)
+    public async Task<ActionResult<LoginResponse>> ChangePassword(ChangePasswordRequest request, CancellationToken ct)
     {
         var result = await _auth.ChangePasswordAsync(User.UserId(), request.CurrentPassword, request.NewPassword, ct);
         if (!result.IsSuccess) return this.ProblemFor(result);
 
-        Response.Cookies.Delete(RefreshCookie, CookieOptions());
-        return NoContent();
+        SetRefreshCookie(result.Value!);
+        return result.Value!.Login;
     }
 
     /// <summary>Returns the user the access token belongs to.</summary>
