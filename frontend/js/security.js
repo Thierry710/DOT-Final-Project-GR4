@@ -62,12 +62,12 @@ async function enableTwoFactorFlow() {
     body: `<p class="modal-text">Scan this code with an authenticator app, then enter the 6-digit code it shows.</p>
       <div style="display:flex;justify-content:center;margin:1rem 0">${QR.svg(setup.otpAuthUri, {label:"Two-factor QR code"}).replace("<svg ", '<svg style="width:200px;height:200px" ')}</div>
       <p class="hint" style="text-align:center;word-break:break-all">Can’t scan it? Enter this key by hand: <b>${esc(setup.secret)}</b></p>
-      <label for="2fa-code">6-digit code</label><input id="2fa-code" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" style="margin-top:.4rem">
-      <div id="2fa-err"></div>`,
-    actions: `<button type="button" class="btn ghost" data-close>Cancel</button><button type="button" class="btn" id="2fa-ok" autofocus>Turn on</button>`,
+      <label for="tfa-code">6-digit code</label><input id="tfa-code" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" style="margin-top:.4rem">
+      <div id="tfa-err"></div>`,
+    actions: `<button type="button" class="btn ghost" data-close>Cancel</button><button type="button" class="btn" id="tfa-ok" autofocus>Turn on</button>`,
     onMount: d => {
-      d.querySelector("#2fa-ok").onclick = async () => {
-        const code = d.querySelector("#2fa-code").value.trim(), btn = d.querySelector("#2fa-ok"), err = d.querySelector("#2fa-err");
+      d.querySelector("#tfa-ok").onclick = async () => {
+        const code = d.querySelector("#tfa-code").value.trim(), btn = d.querySelector("#tfa-ok"), err = d.querySelector("#tfa-err");
         if (!/^\d{6}$/.test(code)) { err.innerHTML = `<div class="err" role="alert">${icon("alert")}<span>Enter the 6-digit code.</span></div>`; return; }
         btn.classList.add("busy"); btn.disabled = true;
         try { await api.enableTwoFactor(code); d.close_(true); }
@@ -81,11 +81,11 @@ async function enableTwoFactorFlow() {
 async function disableTwoFactorFlow() {
   const r = await dialog({
     title: "Turn off two-factor authentication",
-    body: `<p class="modal-text">Enter your password to confirm.</p><label for="2fa-off-pw">Password</label><input id="2fa-off-pw" type="password" autocomplete="current-password"><div id="2fa-off-err"></div>`,
-    actions: `<button type="button" class="btn ghost" data-close>Cancel</button><button type="button" class="btn danger" id="2fa-off-ok" autofocus>Turn off</button>`,
+    body: `<p class="modal-text">Enter your password to confirm.</p><label for="tfa-off-pw">Password</label><input id="tfa-off-pw" type="password" autocomplete="current-password"><div id="tfa-off-err"></div>`,
+    actions: `<button type="button" class="btn ghost" data-close>Cancel</button><button type="button" class="btn danger" id="tfa-off-ok" autofocus>Turn off</button>`,
     onMount: d => {
-      d.querySelector("#2fa-off-ok").onclick = async () => {
-        const pw = d.querySelector("#2fa-off-pw").value, btn = d.querySelector("#2fa-off-ok"), err = d.querySelector("#2fa-off-err");
+      d.querySelector("#tfa-off-ok").onclick = async () => {
+        const pw = d.querySelector("#tfa-off-pw").value, btn = d.querySelector("#tfa-off-ok"), err = d.querySelector("#tfa-off-err");
         btn.classList.add("busy"); btn.disabled = true;
         try { await api.disableTwoFactor(pw); d.close_(true); }
         catch (ex) { err.innerHTML = `<div class="err" role="alert">${icon("alert")}<span>${esc(ex.message)}</span></div>`; btn.classList.remove("busy"); btn.disabled = false; }
