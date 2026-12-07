@@ -55,6 +55,8 @@ function showLanding(focus) {
     ["shield", "Quality you can trust", "An inspector grades each batch at the sorting stage. It either passes or fails, and everyone can see the result."],
     ["lock", "Safe, role-based access", "Everyone sees only what their job needs. Accounts are created by an administrator, and the server checks every request."],
     ["qr", "A QR code on every bag", "Anyone can scan a label and see where the coffee has been: stages and dates only, never staff names or notes."]];
+  // index.html already drew this first screen as plain HTML (js/boot.js, tools/gen-shell.js), so there is nothing to fade in.
+  const fromShell = $("#app").hasAttribute("data-shell");
   $("#app").innerHTML = `
   <a class="skip" href="#main">Skip to main content</a>
   <header class="lnav" id="lnav"><div class="wrap">${logo()}
@@ -104,6 +106,7 @@ function showLanding(focus) {
   <footer class="lfoot"><div class="wrap">
     <div>${logo()}</div>
     <p style="text-align:center;margin:0">© ${new Date().getFullYear()} ${esc(BRAND)}. Your data is used only to run your orders. See the data protection notes in the project docs.</p></div></footer>`;
+  if (fromShell) { $("#app").removeAttribute("data-shell"); document.querySelectorAll(".reveal-a").forEach(e => e.classList.remove("reveal-a")); }
 
   document.querySelectorAll("[data-login]").forEach(b => b.onclick = () => showLogin());
   $("#trackform").onsubmit = e => { e.preventDefault(); const v = $("#trackid").value.trim(); if (v) location.hash = "trace-" + v; else $("#trackid").focus(); };

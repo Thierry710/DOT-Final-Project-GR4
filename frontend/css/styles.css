@@ -383,6 +383,7 @@ table.tbl{width:100%;border-collapse:collapse}
 .cta{display:flex;gap:.75rem;flex-wrap:wrap;align-items:center}
 .hero-art{position:relative;display:grid;place-items:center;min-height:420px}
 .hero-art svg.scene{width:min(100%,640px);height:auto;overflow:visible;filter:drop-shadow(0 30px 40px rgba(43,31,26,.18))}
+.no-shell #app[data-shell]{display:none}
 .hero-art .tilt{transition:transform .25s ease-out;will-change:transform}
 .float{animation:float 6s ease-in-out infinite}.float.b{animation-delay:-2s;animation-duration:7s}.float.c{animation-delay:-4s}
 @keyframes float{50%{transform:translateY(-10px) rotate(2deg)}}
