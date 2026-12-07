@@ -208,7 +208,7 @@ public class AuthServiceTests
     {
         EnableTwoFactor(out var secret);
         var pending = (await _auth.LoginAsync("pat", Password))!;
-        var code = CurrentCode(secret, _clock.GetUtcNow());
+        var code = Totp.CurrentCode(secret, _clock.GetUtcNow());
 
         var result = await _auth.CompleteTwoFactorAsync(pending.Login.MfaToken!, code);
 
@@ -223,7 +223,7 @@ public class AuthServiceTests
     {
         EnableTwoFactor(out var secret);
         var pending = (await _auth.LoginAsync("pat", Password))!;
-        var right = CurrentCode(secret, _clock.GetUtcNow());
+        var right = Totp.CurrentCode(secret, _clock.GetUtcNow());
         var wrong = right == "000000" ? "111111" : "000000";
 
         Assert.Null(await _auth.CompleteTwoFactorAsync(pending.Login.MfaToken!, wrong));
@@ -236,7 +236,7 @@ public class AuthServiceTests
     {
         EnableTwoFactor(out var secret);
         var pending = (await _auth.LoginAsync("pat", Password))!;
-        var code = CurrentCode(secret, _clock.GetUtcNow());
+        var code = Totp.CurrentCode(secret, _clock.GetUtcNow());
 
         _clock.Advance(TimeSpan.FromMinutes(AuthService.MfaChallengeMinutes + 1));
 
@@ -261,17 +261,5 @@ public class AuthServiceTests
 
         Assert.True(result.IsSuccess);
         Assert.False((await _db.Users.AsNoTracking().SingleAsync()).MustChangePassword);
-    }
-
-    // Finds the 6-digit code for `at` by brute force, since neither Totp nor AuthService expose a generator.
-    private static string CurrentCode(string secret, DateTimeOffset at)
-    {
-        for (var i = 0; i <= 999_999; i++)
-        {
-            var candidate = i.ToString("D6");
-            if (Totp.Verify(secret, candidate, at))
-                return candidate;
-        }
-        throw new InvalidOperationException("No code matched - Totp.Verify is broken.");
     }
 }

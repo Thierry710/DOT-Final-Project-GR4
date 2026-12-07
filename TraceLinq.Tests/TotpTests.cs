@@ -20,7 +20,7 @@ public class TotpTests
     {
         var secret = Totp.GenerateSecret();
         var now = DateTimeOffset.UtcNow;
-        var code = CurrentCode(secret, now);
+        var code = Totp.CurrentCode(secret, now);
 
         Assert.True(Totp.Verify(secret, code, now));
     }
@@ -30,7 +30,7 @@ public class TotpTests
     {
         var secret = Totp.GenerateSecret();
         var stepStart = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30 * 30);
-        var code = CurrentCode(secret, stepStart);
+        var code = Totp.CurrentCode(secret, stepStart);
 
         Assert.True(Totp.Verify(secret, code, stepStart.AddSeconds(29)));
         Assert.True(Totp.Verify(secret, code, stepStart.AddSeconds(31))); // next step: still within the +-1 window
@@ -40,10 +40,12 @@ public class TotpTests
     public void A_code_two_steps_away_is_rejected()
     {
         var secret = Totp.GenerateSecret();
-        var now = DateTimeOffset.UtcNow;
-        var code = CurrentCode(secret, now);
+        // Anchored to a step's exact start, so "two steps away" can't land one step off because
+        // `now` happened to be near a step boundary.
+        var stepStart = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30 * 30);
+        var code = Totp.CurrentCode(secret, stepStart);
 
-        Assert.False(Totp.Verify(secret, code, now.AddSeconds(61)));
+        Assert.False(Totp.Verify(secret, code, stepStart.AddSeconds(61)));
     }
 
     [Fact]
@@ -51,7 +53,7 @@ public class TotpTests
     {
         var secret = Totp.GenerateSecret();
         var now = DateTimeOffset.UtcNow;
-        var right = CurrentCode(secret, now);
+        var right = Totp.CurrentCode(secret, now);
         var wrong = right == "000000" ? "111111" : "000000";
 
         Assert.False(Totp.Verify(secret, wrong, now));
@@ -77,17 +79,5 @@ public class TotpTests
         Assert.StartsWith("otpauth://totp/TraceLinq:pat?", uri);
         Assert.Contains("secret=ABCDEFGHIJKLMNOP", uri);
         Assert.Contains("issuer=TraceLinq", uri);
-    }
-
-    // Finds the 6-digit code for `at` by brute force, since Totp does not expose its own generator.
-    private static string CurrentCode(string secret, DateTimeOffset at)
-    {
-        for (var i = 0; i <= 999_999; i++)
-        {
-            var candidate = i.ToString("D6");
-            if (Totp.Verify(secret, candidate, at))
-                return candidate;
-        }
-        throw new InvalidOperationException("No code matched - Totp.Verify is broken.");
     }
 }

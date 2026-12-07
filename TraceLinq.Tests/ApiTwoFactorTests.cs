@@ -28,19 +28,9 @@ public class ApiTwoFactorTests : IClassFixture<ApiFactory>
         return client;
     }
 
-    // Finds the current 6-digit code for a secret by brute force - the test only has the public
-    // otpauth secret the setup endpoint returned, same as an authenticator app would.
-    private static string CurrentCode(string secret)
-    {
-        var now = DateTimeOffset.UtcNow;
-        for (var i = 0; i <= 999_999; i++)
-        {
-            var candidate = i.ToString("D6");
-            if (Totp.Verify(secret, candidate, now))
-                return candidate;
-        }
-        throw new InvalidOperationException("No code matched - Totp.Verify is broken.");
-    }
+    // The current 6-digit code for a secret - the test only has the public otpauth secret the
+    // setup endpoint returned, same as an authenticator app would.
+    private static string CurrentCode(string secret) => Totp.CurrentCode(secret, DateTimeOffset.UtcNow);
 
     [Fact]
     public async Task Setup_then_enable_turns_two_factor_on_and_logging_in_then_needs_a_code()
