@@ -1,0 +1,49 @@
+# Isolated stack for the smartduka.site demo - its own network, its own volumes, nothing
+# shared with any other project on the VPS (e.g. kumwetrace). Safe to tear down entirely with:
+#   docker compose -f deploy/vps/docker-compose.yml down -v
+name: tracelinq-demo
+
+services:
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD}
+    volumes:
+      - mssql_data:/var/opt/mssql
+    networks: [tracelinq]
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ../..
+      dockerfile: TraceLinq.Api/Dockerfile
+    environment:
+      # Development here is deliberate for this throwaway demo: it auto-applies EF migrations,
+      # seeds the sample accounts, and generates a temporary JWT signing key, so there is no
+      # secret to provision. Not how you'd run this long-term.
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__DefaultConnection: "Server=mssql,1433;Database=TraceLinq;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True"
+      Cors__AllowedOrigins__0: "https://smartduka.site"
+    depends_on: [mssql]
+    networks: [tracelinq]
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:alpine
+    volumes:
+      - ../../frontend:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certs:/etc/nginx/certs:ro
+    ports:
+      - "8443:8443"
+    depends_on: [api]
+    networks: [tracelinq]
+    restart: unless-stopped
+
+volumes:
+  mssql_data:
+
+networks:
+  tracelinq:
+    name: tracelinq-demo_net
