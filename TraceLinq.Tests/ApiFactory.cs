@@ -25,6 +25,7 @@ public class ApiFactory : WebApplicationFactory<Program>
     public RSA Rsa { get; } = RSA.Create(2048);
     public int LoginLimit { get; init; } = 10_000;
     public int TraceLimit { get; init; } = 10_000;
+    public int ChangePasswordLimit { get; init; } = 10_000;
 
     private readonly string _dbName = Guid.NewGuid().ToString();
     private bool _seeded;
@@ -40,6 +41,7 @@ public class ApiFactory : WebApplicationFactory<Program>
         Environment.SetEnvironmentVariable("Jwt__PrivateKeyPem", Rsa.ExportPkcs8PrivateKeyPem());
         Environment.SetEnvironmentVariable("RateLimit__LoginPermitLimit", LoginLimit.ToString());
         Environment.SetEnvironmentVariable("RateLimit__TracePermitLimit", TraceLimit.ToString());
+        Environment.SetEnvironmentVariable("RateLimit__ChangePasswordPermitLimit", ChangePasswordLimit.ToString());
 
         builder.ConfigureServices(services =>
         {

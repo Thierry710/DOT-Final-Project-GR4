@@ -4,7 +4,7 @@ For the frontend developers. Everything here matches the code in `TraceLinq.Api`
 
 - **Base URL (local):** `http://localhost:5295`
 - **Format:** JSON in and out, property names in `camelCase`, enums as **names** (`"Harvested"`, never numbers).
-- **Dates:** `yyyy-MM-dd` for dates (`harvestDate`). Timestamps (`occurredAt`, `createdAt`) are the server's local time **without** a timezone suffix, for example `2026-12-05T14:21:58.123`. Do not parse them as UTC.
+- **Dates:** `yyyy-MM-dd` for dates (`harvestDate`). Timestamps (`occurredAt`, `createdAt`, `expiresAt` ...) are **UTC and always end in `Z`**, for example `2026-12-05T14:21:58.123Z`. Parse them as UTC and show them in the viewer's own time zone (in JavaScript, `new Date(value)` does this). Dates without a time are never shifted.
 - **IDs:** batch ids are strings like `BT-20261205-001`; order and user ids are integers.
 
 ## Contents
