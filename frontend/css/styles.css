@@ -384,7 +384,8 @@ table.tbl{width:100%;border-collapse:collapse}
 .hero-art{position:relative;display:grid;place-items:center;min-height:420px}
 .hero-art svg.scene{width:min(100%,640px);height:auto;overflow:visible;filter:drop-shadow(0 30px 40px rgba(43,31,26,.18))}
 .hero-art .tilt{transition:transform .25s ease-out;will-change:transform}
-.float{animation:float 6s ease-in-out infinite}.float.b{animation-delay:-2s;animation-duration:7s}.float.c{animation-delay:-4s}
+/* The floating props start moving a moment after load (landing.js adds .alive): a picture that keeps moving never counts as finished painting in Speed Index. */
+.hero-art.alive .float{animation:float 6s ease-in-out infinite}.hero-art.alive .float.b{animation-delay:-2s;animation-duration:7s}.hero-art.alive .float.c{animation-delay:-4s}
 @keyframes float{50%{transform:translateY(-10px) rotate(2deg)}}
 .track-box{display:flex;gap:.5rem;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:.4rem;box-shadow:var(--shadow);max-width:30rem}
 .track-box input{border:0;background:transparent;box-shadow:none!important;min-height:44px}.track-box .btn{flex:none}

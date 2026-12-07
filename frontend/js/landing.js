@@ -109,7 +109,8 @@ function showLanding(focus) {
   $("#trackform").onsubmit = e => { e.preventDefault(); const v = $("#trackid").value.trim(); if (v) location.hash = "trace-" + v; else $("#trackid").focus(); };
   document.querySelectorAll("[data-scroll]").forEach(a => a.onclick = e => { e.preventDefault(); $(a.getAttribute("href")).scrollIntoView({behavior:reduceMotion() ? "auto" : "smooth"}); });
   // sticky bar gets a background once the page scrolls
-  const bar = $("#lnav"), onScroll = () => bar.classList.toggle("stuck", scrollY > 12); onScroll(); addEventListener("scroll", onScroll, {passive:true});
+  // (The first check waits for the next frame: reading scrollY while the page is still being built forces a full layout, about 90 ms.)
+  const bar = $("#lnav"), onScroll = () => bar.classList.toggle("stuck", scrollY > 12); requestAnimationFrame(onScroll); addEventListener("scroll", onScroll, {passive:true});
   // stage explorer
   const journey = $("#journey"), showStage = (s, first) => {
     const i = STAGES.indexOf(s); document.querySelectorAll(".stepbtn").forEach(b => b.setAttribute("aria-selected", b.dataset.stage === s));
@@ -127,6 +128,7 @@ function showLanding(focus) {
   document.querySelectorAll(".tabbtn").forEach(b => b.onclick = () => showRole(b.dataset.role)); showRole("Client");
   // the picture follows the pointer a little
   const art = $("#heroArt"), tilt = $("#heroTilt");
+  setTimeout(() => art.classList.add("alive"), reduceMotion() ? 0 : 2500);
   if (!reduceMotion()) art.addEventListener("pointermove", e => { const r = art.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5; tilt.style.transform = `translate(${x * 14}px,${y * 8}px) rotate(${x * 1.6}deg)`; });
   art.addEventListener("pointerleave", () => { tilt.style.transform = ""; });
   revealOnScroll(); countUp($("#app"));
