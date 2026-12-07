@@ -28,7 +28,7 @@ const tokenExp = token => ((decodeJwt(token) || {}).exp || 0) * 1000;
 const SESSION_HINT = "tl_signed_in";
 function setHint(on) { try { on ? localStorage.setItem(SESSION_HINT, "1") : localStorage.removeItem(SESSION_HINT); } catch (e) { /* storage blocked: we simply ask the server every time */ } }
 function hasHint() { try { return localStorage.getItem(SESSION_HINT) === "1"; } catch (e) { return true; } }
-function endSession() { session = null; setHint(false); }
+function endSession() { session = null; setHint(false); clearCache(); }
 
 function setSession(r, hint = {}) {
   const token = pickToken(r);
